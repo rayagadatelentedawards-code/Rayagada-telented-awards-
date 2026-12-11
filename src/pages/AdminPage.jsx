@@ -26,8 +26,19 @@ import {
   UserCheck,
   Edit3,
   XCircle,
+  BellRing,
+  Phone,
 } from 'lucide-react';
 import { apiRequest, formatDateTime, setAdminToken } from '../api.js';
+import AdminNotificationsTab from '../components/AdminNotificationsTab.jsx';
+
+function buildQuickContactUrl(type, phone, message) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  if (!digits) return '#';
+  const normalized = digits.length === 10 ? `91${digits}` : digits;
+  const enc = encodeURIComponent(message);
+  return type === 'sms' ? `sms:+${normalized}?body=${enc}` : `https://wa.me/${normalized}?text=${enc}`;
+}
 
 export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, uiMode = 'windows' }) {
   const [email, setEmail] = useState('rayagadatelentedawards@gmail.com');
@@ -85,7 +96,7 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
 
   // Categories, Announcements, Website Content & Gallery Edit states
   const [newCat, setNewCat] = useState({ name: '', group_name: 'Performing Arts' });
-  const [annForm, setAnnForm] = useState({ title: '', message: '', tag: 'Announcement' });
+  const [annForm, setAnnForm] = useState({ title: '', message: '', tag: 'Announcement', broadcast: false });
   const [wcForm, setWcForm] = useState({
     hero_subtitle: meta?.website_content?.hero_subtitle || '',
     season_banner_note: meta?.website_content?.season_banner_note || '',
@@ -476,6 +487,26 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
     );
   });
 
+  const pendingGalleryCount = gallery.filter((g) => g.approval_status === 'pending').length;
+  const adminNavItems = [
+    { id: 'seasons', label: 'Seasons & Winners', icon: Calendar },
+    { id: 'participants', label: `Nominees & Votes (${overview?.participants?.length || 0})`, icon: Users },
+    { id: 'categories', label: `Categories (${overview?.categories?.length || meta?.categories?.length || 42})`, icon: ListChecks },
+    { id: 'voters', label: `Voters (${overview?.voters_count || 0})`, icon: UserCheck },
+    { id: 'seats', label: `Seats (${adminSeats?.bookings?.length || 0})`, icon: Armchair },
+    { id: 'gallery', label: `Gallery${pendingGalleryCount ? ` · ${pendingGalleryCount} Pending` : ` (${gallery.length})`}`, icon: ImageIcon },
+    { id: 'payment-qr', label: 'Payment QR Codes', icon: QrCode },
+    { id: 'notifications', label: 'Free Email & SMS', icon: BellRing },
+    { id: 'announcements', label: `Announcements (${overview?.announcements?.length || 0})`, icon: Megaphone },
+    { id: 'ratings', label: `Ratings (${overview?.ratings?.length || 0})`, icon: Star },
+    { id: 'website-content', label: 'Website Content', icon: LayoutTemplate },
+    { id: 'messages', label: `Inquiries (${overview?.messages?.length || 0})`, icon: MessageSquare },
+  ];
+  const handlePickTab = (id) => {
+    setTab(id);
+    if (id === 'seats') loadAdminSeats(seatSeasonId);
+  };
+
   return (
     <section className="section">
       <div className="container">
@@ -524,77 +555,35 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
         )}
 
         {/* Admin Navigation Shell: Windows Sidebar vs Android/Tablet Tabs */}
-        {(() => {
-          const pendingGalleryCount = gallery.filter((g) => g.approval_status === 'pending').length;
-          const navItems = [
-            { id: 'seasons', label: 'Seasons & Winners', icon: Calendar },
-            { id: 'participants', label: `Nominees & Votes (${overview?.participants?.length || 0})`, icon: Users },
-            { id: 'categories', label: `Categories (${overview?.categories?.length || meta?.categories?.length || 42})`, icon: ListChecks },
-            { id: 'voters', label: `Voters (${overview?.voters_count || 0})`, icon: UserCheck },
-            { id: 'seats', label: `Seats (${adminSeats?.bookings?.length || 0})`, icon: Armchair },
-            { id: 'gallery', label: `Gallery${pendingGalleryCount ? ` · ${pendingGalleryCount} Pending` : ` (${gallery.length})`}`, icon: ImageIcon },
-            { id: 'payment-qr', label: 'Payment QR Codes', icon: QrCode },
-            { id: 'announcements', label: `Announcements (${overview?.announcements?.length || 0})`, icon: Megaphone },
-            { id: 'ratings', label: `Ratings (${overview?.ratings?.length || 0})`, icon: Star },
-            { id: 'website-content', label: 'Website Content', icon: LayoutTemplate },
-            { id: 'messages', label: `Inquiries (${overview?.messages?.length || 0})`, icon: MessageSquare },
-          ];
-          const handlePick = (id) => {
-            setTab(id);
-            if (id === 'seats') loadAdminSeats(seatSeasonId);
-          };
-          if (uiMode !== 'windows') {
-            return (
-              <div className="tabs" style={{ marginBottom: 16 }}>
-                {navItems.map((n) => {
-                  const Icon = n.icon;
-                  return (
-                    <button
-                      key={n.id}
-                      type="button"
-                      className={`tab-btn ${tab === n.id ? 'active' : ''}`}
-                      onClick={() => handlePick(n.id)}
-                    >
-                      <Icon size={14} /> {n.label}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          }
-          return null;
-        })()}
+        {uiMode !== 'windows' && (
+          <div className="tabs" style={{ marginBottom: 16 }}>
+            {adminNavItems.map((n) => {
+              const Icon = n.icon;
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  className={`tab-btn ${tab === n.id ? 'active' : ''}`}
+                  onClick={() => handlePickTab(n.id)}
+                >
+                  <Icon size={14} /> {n.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className={uiMode === 'windows' ? 'win-admin-shell' : ''}>
           {uiMode === 'windows' && (
             <aside className="win-admin-sidebar" aria-label="Windows Admin Menu">
-              {[
-                { id: 'seasons', label: 'Seasons & Winners', icon: Calendar },
-                { id: 'participants', label: `Nominees & Votes (${overview?.participants?.length || 0})`, icon: Users },
-                { id: 'categories', label: `Categories (${overview?.categories?.length || meta?.categories?.length || 42})`, icon: ListChecks },
-                { id: 'voters', label: `Voters (${overview?.voters_count || 0})`, icon: UserCheck },
-                { id: 'seats', label: `Auditorium Seats (${adminSeats?.bookings?.length || 0})`, icon: Armchair },
-                {
-                  id: 'gallery',
-                  label: `Gallery (${gallery.filter((g) => g.approval_status === 'pending').length} Pending)`,
-                  icon: ImageIcon,
-                },
-                { id: 'payment-qr', label: 'Payment QR Codes', icon: QrCode },
-                { id: 'announcements', label: `Announcements (${overview?.announcements?.length || 0})`, icon: Megaphone },
-                { id: 'ratings', label: `Ratings (${overview?.ratings?.length || 0})`, icon: Star },
-                { id: 'website-content', label: 'Website Content', icon: LayoutTemplate },
-                { id: 'messages', label: `Inquiries (${overview?.messages?.length || 0})`, icon: MessageSquare },
-              ].map((n) => {
+              {adminNavItems.map((n) => {
                 const Icon = n.icon;
                 return (
                   <button
                     key={n.id}
                     type="button"
                     className={`win-admin-navbtn ${tab === n.id ? 'active' : ''}`}
-                    onClick={() => {
-                      setTab(n.id);
-                      if (n.id === 'seats') loadAdminSeats(seatSeasonId);
-                    }}
+                    onClick={() => handlePickTab(n.id)}
                   >
                     <Icon size={16} />
                     <span>{n.label}</span>
@@ -933,6 +922,32 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                             <option value="pending">pending</option>
                             <option value="rejected">rejected</option>
                           </select>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <a
+                              href={buildQuickContactUrl(
+                                'sms',
+                                p.whatsapp,
+                                `Rayagada Talented Awards: Hi ${p.full_name}, your registration (${p.registration_code}, ${p.category_name}) status is ${p.approval_status.toUpperCase()}.`
+                              )}
+                              className="btn btn-outline btn-sm"
+                              style={{ padding: '4px 9px', fontSize: '0.7rem' }}
+                            >
+                              <Phone size={11} /> Free SMS
+                            </a>
+                            <a
+                              href={buildQuickContactUrl(
+                                'wa',
+                                p.whatsapp,
+                                `Rayagada Talented Awards: Hi ${p.full_name}, your registration (${p.registration_code}, ${p.category_name}) status is ${p.approval_status.toUpperCase()}.`
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-outline btn-sm"
+                              style={{ padding: '4px 9px', fontSize: '0.7rem' }}
+                            >
+                              WhatsApp
+                            </a>
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -1557,6 +1572,30 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                                   {b.approval_state === 'pending_approval' ? 'Reject & Free Seats' : 'Cancel & Free Seats'}
                                 </button>
                               )}
+                              <a
+                                href={buildQuickContactUrl(
+                                  'sms',
+                                  b.whatsapp,
+                                  `Rayagada Talented Awards Seats (${b.booking_code}): Hi ${b.booker_name}, your auditorium seat booking status is ${b.approval_state === 'confirmed' ? 'CONFIRMED' : b.approval_state.toUpperCase()}.`
+                                )}
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '4px 9px', fontSize: '0.7rem' }}
+                              >
+                                <Phone size={11} /> Free SMS
+                              </a>
+                              <a
+                                href={buildQuickContactUrl(
+                                  'wa',
+                                  b.whatsapp,
+                                  `Rayagada Talented Awards Seats (${b.booking_code}): Hi ${b.booker_name}, your auditorium seat booking status is ${b.approval_state === 'confirmed' ? 'CONFIRMED' : b.approval_state.toUpperCase()}.`
+                                )}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '4px 9px', fontSize: '0.7rem' }}
+                              >
+                                WhatsApp
+                              </a>
                             </div>
                           </td>
                         </tr>
@@ -1713,8 +1752,13 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                 setNotice(null);
                 try {
                   const res = await apiRequest('/api/admin/announcements', { method: 'POST', auth: 'admin', body: annForm });
-                  setNotice({ type: 'success', text: res.message || 'Announcement published.' });
-                  setAnnForm({ title: '', message: '', tag: 'Announcement' });
+                  setNotice({
+                    type: 'success',
+                    text: res.broadcast
+                      ? `Announcement published! Sent ${res.broadcast.sent_emails} email(s) & ${res.broadcast.sent_sms} SMS.`
+                      : res.message || 'Announcement published.',
+                  });
+                  setAnnForm({ title: '', message: '', tag: 'Announcement', broadcast: false });
                   await Promise.all([loadAdminData(), onRefreshMeta()]);
                 } catch (err) {
                   setNotice({ type: 'error', text: err.message });
@@ -1753,6 +1797,14 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                     placeholder="Enter public announcement details shown in the Notification Bell & Homepage..."
                   />
                 </div>
+                <label className="card-soft" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', cursor: 'pointer', fontSize: '0.84rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(annForm.broadcast)}
+                    onChange={(e) => setAnnForm({ ...annForm, broadcast: e.target.checked })}
+                  />
+                  <span>Also broadcast Free Email &amp; SMS to registered participants &amp; voters</span>
+                </label>
                 <button type="submit" className="btn btn-gold btn-sm" style={{ alignSelf: 'flex-start' }}>
                   <Megaphone size={15} /> Publish Announcement
                 </button>
@@ -1891,6 +1943,11 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
               </button>
             </div>
           </form>
+        )}
+
+        {/* TAB: FREE EMAIL & SMS NOTIFICATIONS */}
+        {tab === 'notifications' && (
+          <AdminNotificationsTab onNotice={setNotice} />
         )}
 
           </div>

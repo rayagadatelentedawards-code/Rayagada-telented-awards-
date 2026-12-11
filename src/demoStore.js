@@ -875,6 +875,36 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     return { website_content: state.website_content, message: 'Website content updated.' };
   }
 
+  if (pathname === '/api/admin/notifications' && (method === 'GET' || method === 'PATCH')) {
+    if (!state.notifications_config) {
+      state.notifications_config = {
+        email_mode: 'none',
+        sms_mode: 'manual_links',
+        sender_name: 'Rayagada Talented Awards · MMET',
+        sender_email: 'mmetrgda@gmail.com',
+        admin_notify_email: 'rayagadatelentedawards@gmail.com',
+        admin_notify_phone: '+919556578513',
+        triggers: { on_registration: true, on_approval: true, on_seat_booking: true, on_voter_otp: true, on_announcement: true, on_contact: true },
+        logs: [],
+      };
+    }
+    if (method === 'PATCH') {
+      Object.assign(state.notifications_config, data);
+      saveState(state);
+    }
+    return { config: state.notifications_config, email_ready: false, sms_ready: false, logs: state.notifications_config.logs || [] };
+  }
+
+  if (pathname === '/api/admin/notifications/test' && method === 'POST') {
+    return { ok: true, result: { status: 'logged' }, overview: { config: state.notifications_config || {}, email_ready: false, sms_ready: false, logs: [] } };
+  }
+
+  if (pathname === '/api/admin/notifications/logs' && method === 'DELETE') {
+    if (state.notifications_config) state.notifications_config.logs = [];
+    saveState(state);
+    return { ok: true };
+  }
+
   if (pathname === '/api/admin/seasons' && method === 'POST') {
     if (data.is_current) state.seasons.forEach((s) => (s.is_current = 0));
     const created = { id: ++state.nextId, ...data, season_number: Number(data.season_number), registration_fee: Number(data.registration_fee), results_published: 0, is_current: data.is_current ? 1 : 0 };

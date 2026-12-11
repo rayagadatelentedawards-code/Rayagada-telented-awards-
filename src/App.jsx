@@ -4,6 +4,7 @@ import { useDeviceInterface, useScrollReveal } from './lib/useDeviceInterface.js
 import AmbientBackdrop from './components/AmbientBackdrop.jsx';
 import Navbar from './components/Navbar.jsx';
 import AndroidBottomNav from './components/AndroidBottomNav.jsx';
+import LiveNotificationToast from './components/LiveNotificationToast.jsx';
 import Footer from './components/Footer.jsx';
 import HomePage from './pages/HomePage.jsx';
 import SeasonsPage from './pages/SeasonsPage.jsx';
@@ -197,6 +198,11 @@ export default function App() {
       </main>
 
       <Footer onNavigate={navigate} meta={meta} />
+      <LiveNotificationToast
+        announcements={meta?.announcements || []}
+        uiMode={uiMode}
+        onOpenEvents={() => navigate('seasons')}
+      />
       {uiMode === 'android' && (
         <AndroidBottomNav
           currentPage={page}

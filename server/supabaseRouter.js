@@ -330,6 +330,24 @@ export function createSupabaseRouter(store, upload) {
     res.status(result.status).json(result.data);
   }));
 
+  router.get('/api/admin/notifications', requireSbAdmin, asyncWrap(async (_req, res) => {
+    res.json(await store.getNotificationOverview());
+  }));
+
+  router.patch('/api/admin/notifications', requireSbAdmin, asyncWrap(async (req, res) => {
+    res.json(await store.updateNotificationConfig(req.body || {}));
+  }));
+
+  router.post('/api/admin/notifications/test', requireSbAdmin, asyncWrap(async (req, res) => {
+    const out = await store.testNotification(req.body || {});
+    if (out.error) return res.status(400).json({ error: out.error });
+    res.json(out);
+  }));
+
+  router.delete('/api/admin/notifications/logs', requireSbAdmin, asyncWrap(async (_req, res) => {
+    res.json(await store.clearNotificationLogs());
+  }));
+
   // Auditorium seats
   router.get('/api/seasons/:id/seats', asyncWrap(async (req, res) => {
     const data = await store.getSeasonSeats(Number(req.params.id));

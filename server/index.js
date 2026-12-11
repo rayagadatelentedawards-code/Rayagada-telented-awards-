@@ -11,6 +11,7 @@ import { ensureSeatsForSeason } from './seatsSeed.js';
 import { createSupabaseStore } from './supabaseStore.js';
 import { createSupabaseRouter } from './supabaseRouter.js';
 import { normalizeImageUpload } from './imageNormalize.js';
+import { createNotificationManager } from './notify.js';
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
@@ -151,6 +152,19 @@ function saveSqlitePaymentQr(next) {
   return payload;
 }
 
+const notifier = createNotificationManager({
+  async loadSettings() {
+    const row = db.prepare("SELECT value FROM site_settings WHERE key = 'notifications_config'").get();
+    return row ? JSON.parse(row.value) : null;
+  },
+  async saveSettings(cfg) {
+    db.prepare(
+      `INSERT INTO site_settings (key, value) VALUES ('notifications_config', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+    ).run(JSON.stringify(cfg));
+  },
+});
+
 function formatSqliteSeatBooking(b) {
   const seats = JSON.parse(b.seat_codes_json || '[]');
   const rawTxn = String(b.payment_txn_id || '');
@@ -238,7 +252,7 @@ function summarizeSqliteRatings(ratings = []) {
   };
 }
 
-app.get('/api/meta', (_req, res) => {
+app.get('/api/meta', async (_req, res) => {
   const seasons = db
     .prepare('SELECT * FROM seasons ORDER BY season_number DESC')
     .all()
@@ -292,6 +306,7 @@ app.get('/api/meta', (_req, res) => {
     website_content: wc,
     announcements: siteContent.announcements,
     ratings_summary: summarizeSqliteRatings(siteContent.ratings),
+    notifications_status: await notifier.getPublicStatus(),
     featured_nominees,
     seasons,
     currentSeason,
@@ -441,6 +456,8 @@ app.post(
         )
         .get(Number(result.lastInsertRowid));
 
+      void notifier.notifyRegistrationSubmitted(participant);
+
       res.status(201).json({
         participant,
         fee_required: season.registration_fee,
@@ -560,7 +577,7 @@ app.get('/api/seasons/:id/nominees', (req, res) => {
 // VOTER PHONE OTP & PROFILE / VOTING SYSTEM
 // ==========================================
 
-app.post('/api/voter/request-otp', (req, res) => {
+app.post('/api/voter/request-otp', async (req, res) => {
   const { full_name, phone } = req.body || {};
   const normalized = normalizePhone(phone);
   if (!isValidPhone(normalized)) {
@@ -574,12 +591,14 @@ app.post('/api/voter/request-otp', (req, res) => {
 
   const { code, expiresAt } = createOtp(normalized, 'voter_phone');
   console.log(`[VOTER OTP] Phone: ${normalized} | Code: ${code}`);
+  const smsRes = await notifier.notifyVoterOtp(normalized, code);
 
   res.json({
     ok: true,
     phone: normalized,
     is_existing_voter: Boolean(existing),
     expires_at: expiresAt,
+    sms_dispatched: smsRes?.status === 'sent',
     demo_otp: DEMO_MODE ? code : undefined,
     message: DEMO_MODE
       ? `Verification OTP sent to ${normalized} (Demo Mode OTP: ${code})`
@@ -809,6 +828,14 @@ app.post('/api/contact', (req, res) => {
     'INSERT INTO contact_messages (name, email, phone, subject, message) VALUES (?, ?, ?, ?, ?)'
   ).run(name.trim(), email.trim(), phone.trim(), subject.trim(), message.trim());
 
+  void notifier.notifyContactInquiry({
+    name: name.trim(),
+    email: email.trim(),
+    phone: phone.trim(),
+    subject: subject.trim(),
+    message: message.trim(),
+  });
+
   res.status(201).json({
     ok: true,
     message: 'Thank you! Your message has been sent to Maa Majhighariani Entertainment Trust.',
@@ -965,7 +992,7 @@ app.delete('/api/admin/categories/:id', requireAdmin, (req, res) => {
   res.json({ ok: true, message: 'Category removed.' });
 });
 
-app.post('/api/admin/announcements', requireAdmin, (req, res) => {
+app.post('/api/admin/announcements', requireAdmin, async (req, res) => {
   const t = String(req.body?.title || '').trim();
   const m = String(req.body?.message || '').trim();
   if (!t || !m) return res.status(400).json({ error: 'Announcement title and message are required.' });
@@ -973,7 +1000,18 @@ app.post('/api/admin/announcements', requireAdmin, (req, res) => {
   const item = { id: `ann-${Date.now().toString(36)}`, title: t, message: m, tag: String(req.body?.tag || 'Official').trim(), created_at: new Date().toISOString() };
   content.announcements.unshift(item);
   saveSqliteSiteContent(content);
-  res.status(201).json({ ok: true, announcement: item, message: 'Announcement published.' });
+  let broadcastStats = null;
+  if (req.body?.broadcast) {
+    const parts = db.prepare('SELECT email, whatsapp FROM participants').all();
+    const voters = db.prepare('SELECT phone FROM voters').all();
+    broadcastStats = await notifier.notifyAnnouncementPublished(item, {
+      broadcastEmails: parts.map((p) => p.email),
+      broadcastPhones: [...parts.map((p) => p.whatsapp), ...voters.map((v) => v.phone)],
+    });
+  } else {
+    await notifier.notifyAnnouncementPublished(item);
+  }
+  res.status(201).json({ ok: true, announcement: item, broadcast: broadcastStats, message: 'Announcement published.' });
 });
 
 app.delete('/api/admin/announcements/:id', requireAdmin, (req, res) => {
@@ -1002,6 +1040,40 @@ app.patch('/api/admin/website-content', requireAdmin, (req, res) => {
   };
   saveSqliteSiteContent(content);
   res.json({ ok: true, website_content: content.website_content, message: 'Website content updated.' });
+});
+
+app.get('/api/admin/notifications', requireAdmin, async (_req, res) => {
+  res.json(await notifier.getAdminOverview());
+});
+
+app.patch('/api/admin/notifications', requireAdmin, async (req, res) => {
+  res.json(await notifier.updateConfig(req.body || {}));
+});
+
+app.post('/api/admin/notifications/test', requireAdmin, async (req, res) => {
+  const { channel, to, message } = req.body || {};
+  if (channel === 'email') {
+    const r = await notifier.sendEmail({
+      to: to || ADMIN_EMAIL,
+      event: 'admin_test_email',
+      subject: 'Test Free Email — Rayagada Talented Awards',
+      paragraphs: [message || 'Success! Your Rayagada Talented Awards Free Email channel is active.'],
+    });
+    return res.json({ ok: r.status === 'sent', result: r, overview: await notifier.getAdminOverview() });
+  }
+  if (channel === 'sms') {
+    const r = await notifier.sendSms({
+      to: to || '+919556578513',
+      event: 'admin_test_sms',
+      message: message || 'Test SMS from Rayagada Talented Awards Admin Portal.',
+    });
+    return res.json({ ok: r.status === 'sent' || r.status === 'logged', result: r, overview: await notifier.getAdminOverview() });
+  }
+  res.status(400).json({ error: 'Invalid test channel.' });
+});
+
+app.delete('/api/admin/notifications/logs', requireAdmin, async (_req, res) => {
+  res.json(await notifier.clearLogs());
 });
 
 app.post('/api/admin/seasons', requireAdmin, (req, res) => {
@@ -1129,6 +1201,7 @@ app.post('/api/admin/participants/:id/approve-payment', requireAdmin, (req, res)
   const txn = existing.payment_txn_id || `ADMIN-APPROVED-${Date.now().toString(36).toUpperCase()}`;
   db.prepare("UPDATE participants SET payment_status = 'paid', approval_status = 'approved', payment_txn_id = ? WHERE id = ?").run(txn, id);
   const updated = db.prepare('SELECT * FROM participants WHERE id = ?').get(id);
+  void notifier.notifyParticipantReviewed(updated, true);
   res.json({ ok: true, participant: updated, message: `Payment approved & registration confirmed for ${updated.full_name}.` });
 });
 
@@ -1138,6 +1211,7 @@ app.post('/api/admin/participants/:id/reject-payment', requireAdmin, (req, res) 
   if (!existing) return res.status(404).json({ error: 'Participant not found.' });
   db.prepare("UPDATE participants SET payment_status = 'failed', approval_status = 'rejected' WHERE id = ?").run(id);
   const updated = db.prepare('SELECT * FROM participants WHERE id = ?').get(id);
+  void notifier.notifyParticipantReviewed(updated, false);
   res.json({ ok: true, participant: updated, message: `Payment rejected for ${updated.full_name}.` });
 });
 
@@ -1462,8 +1536,11 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
     db.exec('COMMIT');
 
     const booking = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
+    const formattedBooking = formatSqliteSeatBooking(booking);
+    void notifier.notifySeatBookingSubmitted({ ...formattedBooking, email: String(email || '').trim() }, displaySeats);
+
     res.status(201).json({
-      booking: formatSqliteSeatBooking(booking),
+      booking: formattedBooking,
       message: `Wait a second — payment submitted for ${displaySeats.length} seat(s)! Your booking (${bookingCode}) will be confirmed once Admin approves your payment.`,
     });
   } catch (err) {
@@ -1530,9 +1607,11 @@ app.post('/api/admin/seat-bookings/:id/approve', requireAdmin, (req, res) => {
     bookingId
   );
   const updated = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
+  const formatted = formatSqliteSeatBooking(updated);
+  void notifier.notifySeatBookingReviewed(formatted, true);
   res.json({
     ok: true,
-    booking: formatSqliteSeatBooking(updated),
+    booking: formatted,
     message: `Seat booking ${updated.booking_code} payment approved & confirmed!`,
   });
 });
@@ -1598,6 +1677,7 @@ app.post('/api/admin/seat-bookings/:id/cancel', requireAdmin, (req, res) => {
       bookingId
     );
     db.exec('COMMIT');
+    void notifier.notifySeatBookingReviewed(formatSqliteSeatBooking(booking), false);
     res.json({ ok: true, message: `Booking ${booking.booking_code} cancelled and seats released.` });
   } catch (err) {
     db.exec('ROLLBACK');

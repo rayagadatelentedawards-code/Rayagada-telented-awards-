@@ -1,0 +1,481 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Mail,
+  MessageSquare,
+  Send,
+  Save,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  Trash2,
+  Copy,
+  BellRing,
+} from 'lucide-react';
+import { apiRequest, formatDateTime } from '../api.js';
+
+const APPS_SCRIPT_CODE = `function doPost(e) {
+  var d = JSON.parse(e.postData.contents);
+  GmailApp.sendEmail(d.to, d.subject, d.text || '', {
+    htmlBody: d.html || '',
+    name: d.senderName || 'Rayagada Talented Awards'
+  });
+  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+export default function AdminNotificationsTab({ onNotice }) {
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState({
+    email_mode: 'none',
+    sms_mode: 'manual_links',
+    sender_name: 'Rayagada Talented Awards · MMET',
+    sender_email: 'mmetrgda@gmail.com',
+    admin_notify_email: 'rayagadatelentedawards@gmail.com',
+    admin_notify_phone: '+919556578513',
+    brevo_api_key: '',
+    resend_api_key: '',
+    gmail_webhook_url: '',
+    httpsms_api_key: '',
+    httpsms_from_phone: '',
+    sms_webhook_url: '',
+    fast2sms_api_key: '',
+    triggers: {
+      on_registration: true,
+      on_approval: true,
+      on_seat_booking: true,
+      on_voter_otp: true,
+      on_announcement: true,
+      on_contact: true,
+    },
+  });
+  const [testEmailTo, setTestEmailTo] = useState('rayagadatelentedawards@gmail.com');
+  const [testSmsTo, setTestSmsTo] = useState('+919556578513');
+  const [busy, setBusy] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
+
+  const loadConfig = async () => {
+    try {
+      const res = await apiRequest('/api/admin/notifications', { auth: 'admin' });
+      setData(res);
+      if (res?.config) {
+        setForm((prev) => ({
+          ...prev,
+          ...res.config,
+          triggers: { ...prev.triggers, ...(res.config.triggers || {}) },
+        }));
+      }
+    } catch (err) {
+      onNotice?.({ type: 'error', text: err.message });
+    }
+  };
+
+  useEffect(() => {
+    loadConfig();
+  }, []);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await apiRequest('/api/admin/notifications', {
+        method: 'PATCH',
+        auth: 'admin',
+        body: form,
+      });
+      setData(res);
+      onNotice?.({ type: 'success', text: 'Free Email & SMS Notification settings saved!' });
+    } catch (err) {
+      onNotice?.({ type: 'error', text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTest = async (channel) => {
+    setBusy(true);
+    try {
+      const res = await apiRequest('/api/admin/notifications/test', {
+        method: 'POST',
+        auth: 'admin',
+        body: {
+          channel,
+          to: channel === 'email' ? testEmailTo : testSmsTo,
+        },
+      });
+      if (res.overview) setData(res.overview);
+      const st = res?.result?.status;
+      onNotice?.({
+        type: st === 'failed' ? 'error' : 'success',
+        text:
+          st === 'sent'
+            ? `Test ${channel.toUpperCase()} delivered cleanly!`
+            : st === 'logged'
+              ? `Logged locally (${channel.toUpperCase()} provider not connected yet — paste a free webhook/API key above to dispatch externally).`
+              : `Test ${channel.toUpperCase()} failed: ${res?.result?.error || 'Check key/URL'}`,
+      });
+    } catch (err) {
+      onNotice?.({ type: 'error', text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyScript = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 2500);
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Status Banner */}
+      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+        <div>
+          <h2 style={{ margin: '0 0 4px', fontSize: '1.22rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <BellRing size={18} color="var(--gold)" /> Free Email &amp; SMS Notification Setup
+          </h2>
+          <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+            Configure ₹0 automated Email &amp; Android SIM SMS gateways, event triggers, and inspect live delivery logs.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <span className={`badge ${data?.email_ready ? 'badge-green' : 'badge-amber'}`}>
+            <Mail size={12} /> Free Email: {data?.email_ready ? `${form.email_mode} Active` : 'Setup Pending'}
+          </span>
+          <span className={`badge ${data?.sms_ready ? 'badge-green' : 'badge-gold'}`}>
+            <MessageSquare size={12} /> SMS: {data?.sms_ready ? `${form.sms_mode} Active` : '1-Tap SIM Ready'}
+          </span>
+        </div>
+      </div>
+
+      {/* Main Config Form */}
+      <form onSubmit={handleSave} className="grid-2" style={{ alignItems: 'start' }}>
+        {/* Free Email Setup */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Mail size={17} color="var(--gold)" /> 1. Free Email Provider
+          </h3>
+
+          <div className="form-field">
+            <label className="form-label">Select Free Email Channel</label>
+            <select
+              className="select"
+              value={form.email_mode}
+              onChange={(e) => setForm({ ...form, email_mode: e.target.value })}
+            >
+              <option value="none">Log Only (No External Emails Yet)</option>
+              <option value="gmail_webhook">Free Gmail Webhook (Google Apps Script — ₹0 / Daily Quota)</option>
+              <option value="brevo">Brevo Free Tier (300 Free Emails/Day API Key)</option>
+              <option value="resend">Resend Free Tier (100 Free Emails/Day API Key)</option>
+            </select>
+          </div>
+
+          <div className="form-grid-2">
+            <div className="form-field">
+              <label className="form-label">Sender Name</label>
+              <input
+                className="input"
+                value={form.sender_name}
+                onChange={(e) => setForm({ ...form, sender_name: e.target.value })}
+              />
+            </div>
+            <div className="form-field">
+              <label className="form-label">Sender Email</label>
+              <input
+                className="input"
+                type="email"
+                value={form.sender_email}
+                onChange={(e) => setForm({ ...form, sender_email: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="form-field">
+            <label className="form-label">Admin Alert Email (Receives Contact &amp; New Entry Alerts)</label>
+            <input
+              className="input"
+              type="email"
+              value={form.admin_notify_email}
+              onChange={(e) => setForm({ ...form, admin_notify_email: e.target.value })}
+            />
+          </div>
+
+          {form.email_mode === 'gmail_webhook' && (
+            <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                <strong style={{ color: 'var(--gold-bright)' }}>1-Minute Free Gmail Setup:</strong> Open{' '}
+                <code style={{ color: 'var(--gold-bright)' }}>script.google.com</code>, paste this snippet, click{' '}
+                <strong>Deploy &gt; New deployment &gt; Web app (Anyone)</strong>, and paste the Web App URL below:
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: 10,
+                  borderRadius: 10,
+                  background: '#10041c',
+                  fontSize: '0.72rem',
+                  overflowX: 'auto',
+                  color: '#e9d5ff',
+                }}
+              >
+                {APPS_SCRIPT_CODE}
+              </pre>
+              <button type="button" className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-start' }} onClick={handleCopyScript}>
+                <Copy size={13} /> {copiedScript ? 'Copied Script!' : 'Copy Google Apps Script Code'}
+              </button>
+              <div className="form-field">
+                <label className="form-label">Gmail Apps Script Web App URL</label>
+                <input
+                  className="input"
+                  value={form.gmail_webhook_url}
+                  onChange={(e) => setForm({ ...form, gmail_webhook_url: e.target.value })}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                />
+              </div>
+            </div>
+          )}
+
+          {form.email_mode === 'brevo' && (
+            <div className="form-field">
+              <label className="form-label">Brevo Free API Key (SMTP &amp; API &gt; API Keys)</label>
+              <input
+                className="input"
+                value={form.brevo_api_key}
+                onChange={(e) => setForm({ ...form, brevo_api_key: e.target.value })}
+                placeholder="xkeysib-..."
+              />
+            </div>
+          )}
+
+          {form.email_mode === 'resend' && (
+            <div className="form-field">
+              <label className="form-label">Resend Free API Key</label>
+              <input
+                className="input"
+                value={form.resend_api_key}
+                onChange={(e) => setForm({ ...form, resend_api_key: e.target.value })}
+                placeholder="re_..."
+              />
+            </div>
+          )}
+
+          <div className="card-soft" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 180 }}
+              value={testEmailTo}
+              onChange={(e) => setTestEmailTo(e.target.value)}
+              placeholder="Recipient email for test"
+            />
+            <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => handleTest('email')}>
+              <Send size={13} /> Send Test Email
+            </button>
+          </div>
+        </div>
+
+        {/* Free SMS Setup + Event Toggles */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <MessageSquare size={17} color="var(--gold)" /> 2. Free SMS Notification Setup
+          </h3>
+
+          <div className="form-field">
+            <label className="form-label">Select Free SMS Method</label>
+            <select
+              className="select"
+              value={form.sms_mode}
+              onChange={(e) => setForm({ ...form, sms_mode: e.target.value })}
+            >
+              <option value="manual_links">Built-in 1-Tap Free SIM SMS &amp; WhatsApp Buttons (₹0 Zero Setup)</option>
+              <option value="httpsms">httpSMS Free Android Phone SIM Gateway (Automated SIM SMS)</option>
+              <option value="webhook">Custom Android SMS Gateway Webhook URL</option>
+              <option value="fast2sms">Fast2SMS API Key</option>
+            </select>
+          </div>
+
+          {form.sms_mode === 'httpsms' && (
+            <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Install the free <strong>httpSMS</strong> Android app on your phone using your own SIM SMS pack, sign in at{' '}
+                <code style={{ color: 'var(--gold-bright)' }}>httpsms.com</code>, and paste your free API key &amp; phone number below for ₹0 automated SMS OTP &amp; alerts:
+              </div>
+              <div className="form-field">
+                <label className="form-label">httpSMS API Key</label>
+                <input
+                  className="input"
+                  value={form.httpsms_api_key}
+                  onChange={(e) => setForm({ ...form, httpsms_api_key: e.target.value })}
+                  placeholder="Paste httpSMS API key"
+                />
+              </div>
+              <div className="form-field">
+                <label className="form-label">Sender Android SIM Phone (+91...)</label>
+                <input
+                  className="input"
+                  value={form.httpsms_from_phone}
+                  onChange={(e) => setForm({ ...form, httpsms_from_phone: e.target.value })}
+                  placeholder="+919556578513"
+                />
+              </div>
+            </div>
+          )}
+
+          {form.sms_mode === 'webhook' && (
+            <div className="form-field">
+              <label className="form-label">SMS Gateway Webhook URL (POST JSON {'{ to, message }'})</label>
+              <input
+                className="input"
+                value={form.sms_webhook_url}
+                onChange={(e) => setForm({ ...form, sms_webhook_url: e.target.value })}
+                placeholder="https://..."
+              />
+            </div>
+          )}
+
+          {form.sms_mode === 'fast2sms' && (
+            <div className="form-field">
+              <label className="form-label">Fast2SMS API Key</label>
+              <input
+                className="input"
+                value={form.fast2sms_api_key}
+                onChange={(e) => setForm({ ...form, fast2sms_api_key: e.target.value })}
+                placeholder="Fast2SMS authorization key"
+              />
+            </div>
+          )}
+
+          <div>
+            <div className="form-label" style={{ marginBottom: 8 }}>Notification Event Triggers</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+              {[
+                ['on_registration', 'Talent Registration Received'],
+                ['on_approval', 'Admin Payment Approval/Reject'],
+                ['on_seat_booking', 'Auditorium Seat Booking & Confirm'],
+                ['on_voter_otp', 'Voter Phone OTP SMS'],
+                ['on_announcement', 'New Announcement Alerts'],
+                ['on_contact', 'Contact Inquiry Auto-Email'],
+              ].map(([key, label]) => (
+                <label
+                  key={key}
+                  className="card-soft"
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', cursor: 'pointer', fontSize: '0.82rem' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.triggers?.[key])}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        triggers: { ...form.triggers, [key]: e.target.checked },
+                      })
+                    }
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="card-soft" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 160 }}
+              value={testSmsTo}
+              onChange={(e) => setTestSmsTo(e.target.value)}
+              placeholder="+919556578513"
+            />
+            <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => handleTest('sms')}>
+              <Send size={13} /> Send Test SMS
+            </button>
+          </div>
+
+          <button type="submit" className="btn btn-gold" disabled={busy}>
+            <Save size={15} /> {busy ? 'Saving Settings...' : 'Save Free Email & SMS Settings'}
+          </button>
+        </div>
+      </form>
+
+      {/* Delivery Log Table */}
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+          <h3 style={{ margin: 0 }}>Recent Email, SMS &amp; App Notification Logs ({data?.logs?.length || 0})</h3>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={loadConfig}>
+              <RefreshCw size={13} /> Refresh
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={async () => {
+                await apiRequest('/api/admin/notifications/logs', { method: 'DELETE', auth: 'admin' });
+                await loadConfig();
+              }}
+            >
+              <Trash2 size={13} color="#fda4af" /> Clear
+            </button>
+          </div>
+        </div>
+
+        {!data?.logs?.length ? (
+          <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+            No notifications logged yet. Registrations, OTPs, seat bookings, approvals, and announcements appear here automatically.
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Recipient</th>
+                  <th>Subject / Preview</th>
+                  <th>Status</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.logs.map((log) => (
+                  <tr key={log.id}>
+                    <td>
+                      <span className="badge badge-purple" style={{ fontSize: '0.66rem' }}>
+                        {log.channel} · {log.provider}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: '0.84rem' }}>{log.recipient}</td>
+                    <td style={{ fontSize: '0.82rem', maxWidth: 320 }}>
+                      <strong style={{ display: 'block', color: 'var(--gold-bright)' }}>{log.subject}</strong>
+                      <span style={{ color: 'var(--text-muted)' }}>{log.preview}</span>
+                      {log.error && (
+                        <div style={{ color: '#fda4af', fontSize: '0.75rem', marginTop: 2 }}>{log.error}</div>
+                      )}
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          log.status === 'sent'
+                            ? 'badge-green'
+                            : log.status === 'failed'
+                              ? 'badge-crimson'
+                              : 'badge-amber'
+                        }`}
+                      >
+                        {log.status === 'sent' ? <CheckCircle2 size={11} /> : log.status === 'failed' ? <AlertCircle size={11} /> : null}
+                        {log.status}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: '0.78rem', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+                      {formatDateTime(log.created_at)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

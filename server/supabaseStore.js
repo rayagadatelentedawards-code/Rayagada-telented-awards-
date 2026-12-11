@@ -6,6 +6,7 @@ import { TALENT_CATEGORIES, SEASON3_MEMORIES } from './seed.js';
 import { AUDITORIUM_LAYOUT_SPEC } from './seatsSeed.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_MODE, normalizePhone, isValidPhone, getWindowState } from './auth.js';
 import { normalizeImageUpload } from './imageNormalize.js';
+import { createNotificationManager } from './notify.js';
 
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'awards-uploads';
 
@@ -27,7 +28,25 @@ export function createSupabaseStore() {
   const QR_CONFIG_PATH = 'qr/payment-qr-settings.json';
   const SITE_CONTENT_PATH = 'site/content.json';
   const GALLERY_META_PATH = 'site/gallery-meta.json';
+  const NOTIFY_CONFIG_PATH = 'site/notifications-config.json';
   const PENDING_TXN_PREFIX = 'PENDING_APPROVAL|';
+
+  const notifier = createNotificationManager({
+    async loadSettings() {
+      const { data, error } = await sb.storage.from(BUCKET).download(NOTIFY_CONFIG_PATH);
+      if (error || !data) return null;
+      return JSON.parse(await data.text());
+    },
+    async saveSettings(cfg) {
+      const { error } = await sb.storage
+        .from(BUCKET)
+        .upload(NOTIFY_CONFIG_PATH, Buffer.from(JSON.stringify(cfg, null, 2)), {
+          contentType: 'application/json',
+          upsert: true,
+        });
+      if (error) throw new Error(`Could not save notification settings: ${error.message}`);
+    },
+  });
 
   const DEFAULT_SITE_CONTENT = {
     announcements: [
@@ -547,6 +566,7 @@ export function createSupabaseStore() {
         website_content: wc,
         announcements: siteContent.announcements || [],
         ratings_summary: summarizeRatings(siteContent.ratings || []),
+        notifications_status: await notifier.getPublicStatus(),
         featured_nominees,
         seasons: enriched,
         currentSeason,
@@ -650,15 +670,18 @@ export function createSupabaseStore() {
         .single();
       if (error) return { status: 500, error: error.message };
 
+      const enrichedPart = {
+        ...inserted,
+        category_name: category.name,
+        season_title: season.title,
+        season_number: season.season_number,
+      };
+      void notifier.notifyRegistrationSubmitted(enrichedPart);
+
       return {
         status: 201,
         data: {
-          participant: {
-            ...inserted,
-            category_name: category.name,
-            season_title: season.title,
-            season_number: season.season_number,
-          },
+          participant: enrichedPart,
           fee_required: season.registration_fee,
           message: 'Details saved. Scan the official registration QR code to pay and submit for Admin approval.',
         },
@@ -793,6 +816,7 @@ export function createSupabaseStore() {
       }
       const { code, expiresAt } = await createOtp(normalized, 'voter_phone');
       console.log(`[SUPABASE VOTER OTP] Phone: ${normalized} | Code: ${code}`);
+      const smsRes = await notifier.notifyVoterOtp(normalized, code);
       return {
         status: 200,
         data: {
@@ -800,6 +824,7 @@ export function createSupabaseStore() {
           phone: normalized,
           is_existing_voter: Boolean(existing),
           expires_at: expiresAt,
+          sms_dispatched: smsRes?.status === 'sent',
           auth_provider: 'supabase_db_mobile_otp',
           demo_otp: DEMO_MODE ? code : undefined,
         },
@@ -1048,6 +1073,13 @@ export function createSupabaseStore() {
         message: message.trim(),
       });
       if (error) throw new Error(error.message);
+      void notifier.notifyContactInquiry({
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        subject: subject.trim(),
+        message: message.trim(),
+      });
       return { ok: true, message: 'Thank you! Your message has been sent to Maa Majhighariani Entertainment Trust.' };
     },
 
@@ -1228,7 +1260,7 @@ export function createSupabaseStore() {
       return { status: 200, data: { ok: true, message: 'Category removed.' } };
     },
 
-    async addAnnouncement({ title, message, tag = 'Official' }) {
+    async addAnnouncement({ title, message, tag = 'Official', broadcast = false }) {
       const t = String(title || '').trim();
       const m = String(message || '').trim();
       if (!t || !m) return { status: 400, error: 'Announcement title and message are required.' };
@@ -1242,7 +1274,20 @@ export function createSupabaseStore() {
       };
       const next = { ...content, announcements: [item, ...(content.announcements || [])] };
       await saveSiteContent(next);
-      return { status: 201, data: { ok: true, announcement: item, message: 'Announcement published.' } };
+      let broadcastStats = null;
+      if (broadcast) {
+        const [{ data: parts }, { data: voters }] = await Promise.all([
+          sb.from('participants').select('email, whatsapp'),
+          sb.from('voters').select('phone'),
+        ]);
+        broadcastStats = await notifier.notifyAnnouncementPublished(item, {
+          broadcastEmails: (parts || []).map((p) => p.email),
+          broadcastPhones: [...(parts || []).map((p) => p.whatsapp), ...(voters || []).map((v) => v.phone)],
+        });
+      } else {
+        await notifier.notifyAnnouncementPublished(item);
+      }
+      return { status: 201, data: { ok: true, announcement: item, broadcast: broadcastStats, message: 'Announcement published.' } };
     },
 
     async deleteAnnouncement(id) {
@@ -1389,6 +1434,7 @@ export function createSupabaseStore() {
         .select()
         .single();
       if (error) return { status: 500, error: error.message };
+      void notifier.notifyParticipantReviewed(updated, approve);
       return {
         status: 200,
         data: {
@@ -1621,10 +1667,13 @@ export function createSupabaseStore() {
         return { status: 409, error: 'One or more seats were just booked by someone else. Please refresh and pick green seats.' };
       }
 
+      const formattedBooking = formatSeatBooking(booking, displaySeats);
+      void notifier.notifySeatBookingSubmitted({ ...formattedBooking, email: String(body.email || '').trim() }, displaySeats);
+
       return {
         status: 201,
         data: {
-          booking: formatSeatBooking(booking, displaySeats),
+          booking: formattedBooking,
           message: `Wait a second — payment submitted for ${displaySeats.length} seat(s)! Your booking (${bookingCode}) will be confirmed once Admin approves your payment.`,
         },
       };
@@ -1698,11 +1747,13 @@ export function createSupabaseStore() {
         .select()
         .single();
       if (error) return { status: 500, error: error.message };
+      const formatted = formatSeatBooking(updated);
+      void notifier.notifySeatBookingReviewed(formatted, true);
       return {
         status: 200,
         data: {
           ok: true,
-          booking: formatSeatBooking(updated),
+          booking: formatted,
           message: `Seat booking ${updated.booking_code} payment approved & confirmed!`,
         },
       };
@@ -1713,7 +1764,45 @@ export function createSupabaseStore() {
       if (!booking) return { status: 404, error: 'Booking not found.' };
       await sb.from('seats').update({ status: 'available', booking_id: null }).eq('booking_id', bookingId);
       await sb.from('seat_bookings').update({ payment_status: 'cancelled' }).eq('id', bookingId);
+      void notifier.notifySeatBookingReviewed(formatSeatBooking(booking), false);
       return { status: 200, data: { ok: true, message: `Booking ${booking.booking_code} rejected/cancelled and seats released.` } };
+    },
+
+    async getNotificationOverview() {
+      return await notifier.getAdminOverview();
+    },
+
+    async updateNotificationConfig(body) {
+      return await notifier.updateConfig(body || {});
+    },
+
+    async clearNotificationLogs() {
+      return await notifier.clearLogs();
+    },
+
+    async testNotification({ channel, to, message }) {
+      if (channel === 'email') {
+        const res = await notifier.sendEmail({
+          to: to || ADMIN_EMAIL,
+          event: 'admin_test_email',
+          subject: 'Test Free Email — Rayagada Talented Awards',
+          paragraphs: [
+            message || 'Success! Your Rayagada Talented Awards Free Email notification channel is working properly.',
+          ],
+        });
+        const overview = await notifier.getAdminOverview();
+        return { ok: res.status === 'sent', result: res, overview };
+      }
+      if (channel === 'sms') {
+        const res = await notifier.sendSms({
+          to: to || '+919556578513',
+          event: 'admin_test_sms',
+          message: message || 'Test SMS from Rayagada Talented Awards Admin Portal. Notifications are active!',
+        });
+        const overview = await notifier.getAdminOverview();
+        return { ok: res.status === 'sent' || res.status === 'logged', result: res, overview };
+      }
+      return { error: 'Invalid test channel. Use email or sms.' };
     },
   };
 }

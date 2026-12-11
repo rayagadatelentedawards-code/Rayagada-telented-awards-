@@ -50,7 +50,20 @@ export default function Navbar({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [notifPerm, setNotifPerm] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
   const isAndroid = uiMode === 'android';
+
+  const enableAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const p = await Notification.requestPermission();
+      setNotifPerm(p);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleSelect = (id) => {
     onNavigate(id);
@@ -65,14 +78,26 @@ export default function Navbar({
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--gold-bright)', fontSize: '0.88rem' }}>
             <Megaphone size={15} /> Official Announcements
           </span>
-          <button
-            type="button"
-            onClick={() => setBellOpen(false)}
-            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 2 }}
-            aria-label="Close notifications"
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {notifPerm !== 'unsupported' && notifPerm !== 'granted' && (
+              <button
+                type="button"
+                onClick={enableAlerts}
+                className="btn btn-gold btn-sm"
+                style={{ padding: '3px 9px', fontSize: '0.68rem' }}
+              >
+                Enable Alerts
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setBellOpen(false)}
+              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 2 }}
+              aria-label="Close notifications"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
         {!announcements.length ? (
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '8px 0' }}>
