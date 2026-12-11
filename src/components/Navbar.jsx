@@ -4,6 +4,7 @@ import {
   Calendar,
   UserPlus,
   Vote,
+  UserCheck,
   Armchair,
   Image as ImageIcon,
   Info,
@@ -18,6 +19,7 @@ const TOP_LINKS = [
   { id: 'about', label: 'About' },
   { id: 'seasons', label: 'Events' },
   { id: 'gallery', label: 'Gallery' },
+  { id: 'voter-login', label: 'Voter Login' },
   { id: 'contact', label: 'Contact', target: 'about' },
 ];
 
@@ -26,10 +28,11 @@ const ALL_MENU_ITEMS = [
   { id: 'seasons', label: 'Events & Seasons', icon: Calendar },
   { id: 'register', label: 'Register Talent', icon: UserPlus },
   { id: 'seats', label: 'Book Auditorium Seats', icon: Armchair },
-  { id: 'vote', label: 'Vote & Voter Profile', icon: Vote },
+  { id: 'voter-login', label: 'Voter Login (Phone OTP)', icon: UserCheck },
+  { id: 'vote', label: 'Vote & Ballot', icon: Vote },
   { id: 'gallery', label: 'Gallery', icon: ImageIcon },
   { id: 'about', label: 'About & Contact', icon: Info },
-  { id: 'admin', label: 'Admin Portal (OTP)', icon: ShieldCheck },
+  { id: 'admin', label: 'Admin Portal (Email OTP)', icon: ShieldCheck },
 ];
 
 export default function Navbar({ page, onNavigate, voter, admin }) {
@@ -89,7 +92,7 @@ export default function Navbar({ page, onNavigate, voter, admin }) {
             {ALL_MENU_ITEMS.map((item) => {
               const Icon = item.icon;
               const badgeText =
-                item.id === 'vote' && voter
+                (item.id === 'vote' || item.id === 'voter-login') && voter
                   ? 'Verified'
                   : item.id === 'admin' && admin
                     ? 'Active'

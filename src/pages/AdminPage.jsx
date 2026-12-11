@@ -23,6 +23,7 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState('email'); // 'email' | 'otp'
   const [demoOtp, setDemoOtp] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -150,13 +151,15 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
   const handleRequestOtp = async (e) => {
     e.preventDefault();
     setAuthError('');
+    setAuthNotice('');
     try {
       setAuthBusy(true);
       const data = await apiRequest('/api/admin/request-otp', {
         method: 'POST',
-        body: { email },
+        body: { email, redirect_to: `${window.location.origin}/#/admin` },
       });
       setDemoOtp(data.demo_otp || '');
+      setAuthNotice(data.message || `Supabase Auth email sent to ${email}.`);
       setStep('otp');
     } catch (err) {
       setAuthError(err.message);
@@ -292,14 +295,21 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
         <div className="container" style={{ maxWidth: 480 }}>
           <div className="card">
             <span className="badge badge-gold" style={{ marginBottom: 10 }}>
-              <ShieldCheck size={13} /> Admin Email OTP Login Only
+              <ShieldCheck size={13} /> Supabase Auth · Admin Email OTP
             </span>
             <h1 className="section-title" style={{ fontSize: '1.65rem', marginBottom: 6 }}>
               Administrator Access
             </h1>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 18 }}>
-              Participants do not need any login. Only the authorized site administrator signs in using their official email ID and a one-time OTP.
+              Participants do not need any login. Only the authorized site administrator signs in via Supabase Auth Email OTP / sign-in link.
             </p>
+
+            {authNotice && (
+              <div className="alert alert-info">
+                <Mail size={17} />
+                <span>{authNotice}</span>
+              </div>
+            )}
 
             {authError && (
               <div className="alert alert-error">
@@ -312,7 +322,7 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
               <div className="alert alert-info">
                 <Mail size={17} />
                 <span>
-                  Test Mode Email OTP: <strong style={{ fontSize: '1.08rem', letterSpacing: '0.1em' }}>{demoOtp}</strong>
+                  Demo Mode Email OTP: <strong style={{ fontSize: '1.08rem', letterSpacing: '0.1em' }}>{demoOtp}</strong>
                 </span>
               </div>
             )}
@@ -333,7 +343,7 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
                 </div>
                 <button type="submit" className="btn btn-gold" disabled={authBusy}>
                   <Mail size={16} />
-                  {authBusy ? 'Sending OTP...' : 'Send Email OTP'}
+                  {authBusy ? 'Sending OTP...' : 'Send Supabase Email OTP'}
                 </button>
               </form>
             ) : (
@@ -343,10 +353,14 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
                   <input
                     className="input"
                     required
+                    inputMode="numeric"
                     value={otp}
                     onChange={(e) => setOtp(e.target.value)}
-                    placeholder="6-digit OTP"
+                    placeholder="6-digit OTP from email"
                   />
+                  <span className="help-text">
+                    Enter the 6-digit OTP code from your email — or click the Sign-In link sent by Supabase to {email}.
+                  </span>
                 </div>
                 <div style={{ display: 'flex', gap: 10 }}>
                   <button type="submit" className="btn btn-gold" style={{ flex: 1 }} disabled={authBusy}>

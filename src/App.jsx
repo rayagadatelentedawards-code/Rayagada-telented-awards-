@@ -1,17 +1,28 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { apiRequest } from './api.js';
+import { apiRequest, setAdminToken } from './api.js';
 import Navbar from './components/Navbar.jsx';
 import Footer from './components/Footer.jsx';
 import HomePage from './pages/HomePage.jsx';
 import SeasonsPage from './pages/SeasonsPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import VotePage from './pages/VotePage.jsx';
+import VoterLoginPage from './pages/VoterLoginPage.jsx';
 import GalleryPage from './pages/GalleryPage.jsx';
 import AboutContactPage from './pages/AboutContactPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import SeatBookingPage from './pages/SeatBookingPage.jsx';
 
-const VALID_PAGES = new Set(['home', 'seasons', 'register', 'seats', 'vote', 'gallery', 'about', 'admin']);
+const VALID_PAGES = new Set([
+  'home',
+  'seasons',
+  'register',
+  'seats',
+  'vote',
+  'voter-login',
+  'gallery',
+  'about',
+  'admin',
+]);
 
 function getInitialPage() {
   const hash = window.location.hash.replace(/^#\/?/, '').trim();
@@ -56,7 +67,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    Promise.all([refreshMeta(), refreshVoter(), refreshAdmin()])
+    const rawHash = window.location.hash.replace(/^#/, '');
+    const handleMagicLink = async () => {
+      if (rawHash.includes('access_token=')) {
+        const params = new URLSearchParams(rawHash);
+        const accessToken = params.get('access_token');
+        if (accessToken) {
+          try {
+            const res = await apiRequest('/api/admin/supabase-session', {
+              method: 'POST',
+              body: { access_token: accessToken },
+            });
+            if (res?.token) {
+              setAdminToken(res.token);
+              window.location.hash = '#/admin';
+              setPage('admin');
+            }
+          } catch {
+            // Fall through and let normal admin screen show
+          }
+        }
+      }
+    };
+
+    handleMagicLink()
+      .then(() => Promise.all([refreshMeta(), refreshVoter(), refreshAdmin()]))
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [refreshMeta, refreshVoter, refreshAdmin]);
@@ -91,6 +126,16 @@ export default function App() {
                 voterHistory={voterHistory}
                 onRefreshVoter={refreshVoter}
                 onRefreshMeta={refreshMeta}
+                onNavigate={navigate}
+              />
+            )}
+            {page === 'voter-login' && (
+              <VoterLoginPage
+                meta={meta}
+                voter={voter}
+                voterHistory={voterHistory}
+                onRefreshVoter={refreshVoter}
+                onNavigate={navigate}
               />
             )}
             {page === 'gallery' && <GalleryPage meta={meta} />}

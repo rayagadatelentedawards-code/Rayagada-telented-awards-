@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, formatDateTime, setVoterToken } from '../api.js';
 
-export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, onRefreshMeta }) {
+export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, onRefreshMeta, onNavigate }) {
   const seasons = (meta?.seasons || []).filter((s) => s.status !== 'completed');
   const activeSeason = seasons.find((s) => s.is_current) || seasons[0] || meta?.currentSeason || null;
 
@@ -517,7 +517,7 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
           <div className="modal-backdrop" onClick={() => setAuthModalOpen(false)}>
             <div className="modal-card" onClick={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <span className="badge badge-gold">Voter Verification</span>
+                <span className="badge badge-gold">Supabase Mobile OTP · Voter Verification</span>
                 <button
                   onClick={() => setAuthModalOpen(false)}
                   style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1.1rem' }}
@@ -526,9 +526,22 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
                 </button>
               </div>
               <h2 style={{ marginBottom: 6 }}>Verify Your Mobile Number</h2>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: 16 }}>
-                Phone verification prevents duplicate votes and creates your voter profile with voting history (1 vote per category).
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: 12 }}>
+                Mobile OTP verification prevents duplicate votes and saves your voter profile in Supabase with voting history (1 vote per category).
               </p>
+              {onNavigate && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ marginBottom: 14, alignSelf: 'flex-start' }}
+                  onClick={() => {
+                    setAuthModalOpen(false);
+                    onNavigate('voter-login');
+                  }}
+                >
+                  <Phone size={14} /> Open Dedicated Voter Login Page
+                </button>
+              )}
 
               {authError && (
                 <div className="alert alert-error">
@@ -541,7 +554,7 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
                 <div className="alert alert-info">
                   <ShieldCheck size={16} />
                   <span>
-                    Test Mode SMS OTP: <strong style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{demoOtpHint}</strong>
+                    Demo Mode SMS OTP: <strong style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{demoOtpHint}</strong>
                   </span>
                 </div>
               )}
@@ -570,7 +583,7 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
                     />
                   </div>
                   <button type="submit" className="btn btn-gold" disabled={authBusy}>
-                    {authBusy ? 'Sending OTP...' : 'Send Verification OTP'}
+                    {authBusy ? 'Generating OTP...' : 'Get Verification OTP'}
                   </button>
                 </form>
               ) : (

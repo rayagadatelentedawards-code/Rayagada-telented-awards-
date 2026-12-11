@@ -124,6 +124,15 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.get('/api/auth/supabase-status', (_req, res) => {
+  res.json({
+    supabase_enabled: false,
+    email_otp_enabled: true,
+    phone_otp_enabled: true,
+    admin_email: ADMIN_EMAIL,
+  });
+});
+
 app.get('/api/meta', (_req, res) => {
   const seasons = db
     .prepare('SELECT * FROM seasons ORDER BY season_number DESC')

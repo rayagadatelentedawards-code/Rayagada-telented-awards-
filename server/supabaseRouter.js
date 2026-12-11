@@ -60,6 +60,10 @@ export function createSupabaseRouter(store, upload) {
     });
   });
 
+  router.get('/api/auth/supabase-status', asyncWrap(async (_req, res) => {
+    res.json(await store.getSupabaseAuthStatus());
+  }));
+
   router.get('/api/meta', asyncWrap(async (_req, res) => {
     res.json(await store.getMeta());
   }));
@@ -100,8 +104,8 @@ export function createSupabaseRouter(store, upload) {
     res.json({
       ...result.data,
       message: result.data.demo_otp
-        ? `Verification OTP sent to ${result.data.phone} (Demo Mode OTP: ${result.data.demo_otp})`
-        : `Verification OTP sent via SMS to ${result.data.phone}.`,
+        ? `Verification OTP generated for ${result.data.phone} (OTP: ${result.data.demo_otp})`
+        : `Verification OTP sent to ${result.data.phone}.`,
     });
   }));
 
@@ -140,18 +144,24 @@ export function createSupabaseRouter(store, upload) {
   }));
 
   router.post('/api/admin/request-otp', asyncWrap(async (req, res) => {
-    const result = await store.requestAdminOtp(req.body?.email);
+    const result = await store.requestAdminOtp(req.body?.email, req.body?.redirect_to);
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.json({
       ...result.data,
       message: result.data.demo_otp
         ? `Admin OTP sent to ${result.data.email} (Demo Mode OTP: ${result.data.demo_otp})`
-        : `Admin login OTP sent to ${result.data.email}.`,
+        : `Supabase Auth login OTP / link sent to ${result.data.email}. Check your inbox.`,
     });
   }));
 
   router.post('/api/admin/verify-otp', asyncWrap(async (req, res) => {
     const result = await store.verifyAdminOtp(req.body?.email, req.body?.otp);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json(result.data);
+  }));
+
+  router.post('/api/admin/supabase-session', asyncWrap(async (req, res) => {
+    const result = await store.exchangeAdminSupabaseToken(req.body?.access_token);
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.json(result.data);
   }));

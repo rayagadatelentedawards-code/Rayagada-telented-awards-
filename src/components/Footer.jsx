@@ -34,6 +34,7 @@ export default function Footer({ onNavigate }) {
                 ['seasons', 'Seasons & Upcoming Event'],
                 ['register', 'Online Participant Registration'],
                 ['seats', 'Auditorium Seat Booking'],
+                ['voter-login', 'Voter Login (Phone OTP)'],
                 ['vote', 'Public Voting & Voter Profile'],
                 ['gallery', 'Awards Photo Gallery'],
                 ['about', 'About Trust & Founder'],

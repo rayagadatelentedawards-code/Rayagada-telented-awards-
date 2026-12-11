@@ -500,6 +500,10 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
   }
 
   // Voter OTP & voting
+  if (pathname === '/api/auth/supabase-status' && method === 'GET') {
+    return { supabase_enabled: false, email_otp_enabled: true, phone_otp_enabled: true, admin_email: 'mmetrgda@gmail.com' };
+  }
+
   if (pathname === '/api/voter/request-otp' && method === 'POST') {
     const phone = normalizePhone(data.phone);
     if (!/^\+\d{10,15}$/.test(phone)) fail('Enter a valid 10-digit or +91 phone number.');

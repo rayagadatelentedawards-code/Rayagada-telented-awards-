@@ -12,8 +12,37 @@ export function createSupabaseStore() {
   const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const sbAuth = createClient(
+    process.env.SUPABASE_URL,
+    process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
+    { auth: { persistSession: false, autoRefreshToken: false } }
+  );
 
   let schemaReady = false;
+
+  async function getSupabaseAuthStatus() {
+    try {
+      const res = await fetch(`${process.env.SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY },
+      });
+      const settings = await res.json().catch(() => ({}));
+      return {
+        supabase_enabled: true,
+        email_otp_enabled: Boolean(settings?.external?.email ?? true),
+        phone_otp_enabled: true,
+        voter_auth_mode: 'supabase_db_mobile_otp',
+        admin_email: ADMIN_EMAIL,
+      };
+    } catch {
+      return {
+        supabase_enabled: true,
+        email_otp_enabled: true,
+        phone_otp_enabled: true,
+        voter_auth_mode: 'supabase_db_mobile_otp',
+        admin_email: ADMIN_EMAIL,
+      };
+    }
+  }
 
   async function ensureBucket() {
     const { data: buckets } = await sb.storage.listBuckets();
@@ -308,6 +337,7 @@ export function createSupabaseStore() {
     initAndSeed,
     uploadFile,
     getSession,
+    getSupabaseAuthStatus,
 
     async getMeta() {
       const [{ data: seasons }, { data: categories }] = await Promise.all([
@@ -545,7 +575,7 @@ export function createSupabaseStore() {
         return { status: 400, error: 'Full name is required for new voter registration.' };
       }
       const { code, expiresAt } = await createOtp(normalized, 'voter_phone');
-      console.log(`[VOTER OTP] Phone: ${normalized} | Code: ${code}`);
+      console.log(`[SUPABASE VOTER OTP] Phone: ${normalized} | Code: ${code}`);
       return {
         status: 200,
         data: {
@@ -553,6 +583,7 @@ export function createSupabaseStore() {
           phone: normalized,
           is_existing_voter: Boolean(existing),
           expires_at: expiresAt,
+          auth_provider: 'supabase_db_mobile_otp',
           demo_otp: DEMO_MODE ? code : undefined,
         },
       };
@@ -566,23 +597,37 @@ export function createSupabaseStore() {
 
       let { data: voter } = await sb.from('voters').select('*').eq('phone', normalized).maybeSingle();
       if (!voter) {
-        const { data: inserted } = await sb
+        const { data: inserted, error: insErr } = await sb
           .from('voters')
-          .insert({ full_name: String(full_name || '').trim() || 'Verified Voter', phone: normalized, phone_verified: 1 })
+          .insert({
+            full_name: String(full_name || '').trim() || 'Verified Voter',
+            phone: normalized,
+            phone_verified: 1,
+          })
           .select()
           .single();
+        if (insErr) throw new Error(insErr.message);
         voter = inserted;
       } else if (String(full_name || '').trim() && voter.full_name !== full_name.trim()) {
-        const { data: updated } = await sb
+        const { data: updated, error: updErr } = await sb
           .from('voters')
           .update({ full_name: full_name.trim(), phone_verified: 1 })
           .eq('id', voter.id)
           .select()
           .single();
+        if (updErr) throw new Error(updErr.message);
         voter = updated;
       }
       const session = await createSession('voter', voter.id, normalized);
-      return { status: 200, data: { token: session.token, voter, message: 'Phone number verified! Your voter profile is active.' } };
+      return {
+        status: 200,
+        data: {
+          token: session.token,
+          voter,
+          auth_provider: 'supabase_db_mobile_otp',
+          message: 'Phone number verified & saved in Supabase! Your voter profile is active.',
+        },
+      };
     },
 
     async getVoterMe(session) {
@@ -693,27 +738,77 @@ export function createSupabaseStore() {
       return { ok: true, message: 'Thank you! Your message has been sent to Maa Majhighariani Entertainment Trust.' };
     },
 
-    async requestAdminOtp(email) {
+    async requestAdminOtp(email, redirectTo = '') {
       const clean = String(email || '').trim().toLowerCase();
       if (!clean) return { status: 400, error: 'Admin email is required.' };
       if (clean !== ADMIN_EMAIL) {
         return { status: 403, error: `Unauthorized email. Only the registered administrator (${ADMIN_EMAIL}) can access Admin Login.` };
       }
-      const { code, expiresAt } = await createOtp(clean, 'admin_email');
-      console.log(`[ADMIN OTP] Email: ${clean} | Code: ${code}`);
+      const { error } = await sbAuth.auth.signInWithOtp({
+        email: clean,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: redirectTo || undefined,
+          data: { role: 'admin' },
+        },
+      });
+      if (error) {
+        return { status: 400, error: `Supabase Email OTP error: ${error.message}` };
+      }
       return {
         status: 200,
-        data: { ok: true, email: clean, expires_at: expiresAt, demo_otp: DEMO_MODE ? code : undefined },
+        data: { ok: true, email: clean, auth_provider: 'supabase_email_otp' },
       };
     },
 
     async verifyAdminOtp(email, otp) {
       const clean = String(email || '').trim().toLowerCase();
       if (clean !== ADMIN_EMAIL) return { status: 403, error: 'Unauthorized admin email.' };
-      const check = await verifyOtp(clean, 'admin_email', otp);
-      if (!check.ok) return { status: 400, error: check.error };
+      const cleanOtp = String(otp || '').trim();
+      if (!cleanOtp) return { status: 400, error: 'Please enter the OTP code from your email.' };
+
+      const { data: authData, error: authErr } = await sbAuth.auth.verifyOtp({
+        email: clean,
+        token: cleanOtp,
+        type: 'email',
+      });
+      if (authErr || !authData?.user) {
+        return { status: 400, error: authErr?.message || 'Invalid or expired Supabase Email OTP.' };
+      }
+      if (String(authData.user.email || '').toLowerCase() !== ADMIN_EMAIL) {
+        return { status: 403, error: 'Unauthorized admin email.' };
+      }
       const session = await createSession('admin', null, clean);
-      return { status: 200, data: { token: session.token, admin: { email: clean }, message: 'Admin authenticated successfully.' } };
+      return {
+        status: 200,
+        data: {
+          token: session.token,
+          admin: { email: clean, auth_provider: 'supabase_email_otp' },
+          message: 'Admin authenticated successfully via Supabase Auth.',
+        },
+      };
+    },
+
+    async exchangeAdminSupabaseToken(accessToken) {
+      const jwt = String(accessToken || '').trim();
+      if (!jwt) return { status: 400, error: 'Missing Supabase access token.' };
+      const { data: userData, error } = await sbAuth.auth.getUser(jwt);
+      if (error || !userData?.user?.email) {
+        return { status: 401, error: error?.message || 'Invalid or expired Supabase session link.' };
+      }
+      const clean = String(userData.user.email).trim().toLowerCase();
+      if (clean !== ADMIN_EMAIL) {
+        return { status: 403, error: `Unauthorized email (${clean}). Only ${ADMIN_EMAIL} can access Admin Login.` };
+      }
+      const session = await createSession('admin', null, clean);
+      return {
+        status: 200,
+        data: {
+          token: session.token,
+          admin: { email: clean, auth_provider: 'supabase_email_link' },
+          message: 'Admin authenticated successfully via Supabase Email link.',
+        },
+      };
     },
 
     async getAdminOverview() {
