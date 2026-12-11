@@ -25,6 +25,11 @@ export default function RegisterPage({ meta, onRefreshMeta, onNavigate }) {
     seasons.find((s) => s.is_current) || seasons[0] || meta?.currentSeason || null;
 
   const [seasonId, setSeasonId] = useState(defaultSeason?.id || '');
+  useEffect(() => {
+    if (defaultSeason?.id && (!seasonId || !seasons.some((s) => Number(s.id) === Number(seasonId)))) {
+      setSeasonId(defaultSeason.id);
+    }
+  }, [defaultSeason?.id, seasons, seasonId]);
   const selectedSeason =
     (meta?.seasons || []).find((s) => Number(s.id) === Number(seasonId)) || defaultSeason;
 
@@ -473,12 +478,31 @@ export default function RegisterPage({ meta, onRefreshMeta, onNavigate }) {
           /* Locked Outside Time Period */
           <div className="card" style={{ textAlign: 'center', padding: 40 }}>
             <Lock size={40} color="var(--gold)" style={{ margin: '0 auto 14px' }} />
-            <h2>Online Registration Closed — Time Is Off</h2>
+            <h2>
+              {selectedSeason?.status !== 'completed' && selectedSeason?.registration_window_state === 'upcoming'
+                ? `Season ${selectedSeason.season_number} Registration Opens Soon`
+                : 'Online Registration Closed — Time Is Off'}
+            </h2>
             <p style={{ color: 'var(--text-muted)', maxWidth: 540, margin: '0 auto 18px' }}>
-              All previous editions (Seasons 1, 2 &amp; 3) are completed and online registration is currently closed. Registration opens automatically as soon as the organization launches a new season.
+              {selectedSeason?.status !== 'completed' && selectedSeason?.registration_window_state === 'upcoming' ? (
+                <>
+                  Registration for <strong>{selectedSeason.title}</strong> starts at{' '}
+                  <strong>{formatDateTime(selectedSeason.reg_start)}</strong> (IST) and closes at{' '}
+                  <strong>{formatDateTime(selectedSeason.reg_end)}</strong>.
+                </>
+              ) : selectedSeason?.status !== 'completed' ? (
+                <>
+                  The online registration window for <strong>{selectedSeason.title}</strong> ended at{' '}
+                  <strong>{formatDateTime(selectedSeason.reg_end)}</strong>.
+                </>
+              ) : (
+                <>
+                  All previous editions are completed and online registration is currently closed. Registration opens automatically when the organization launches a new upcoming season.
+                </>
+              )}
             </p>
             <button className="btn btn-outline" onClick={() => onNavigate('seasons')}>
-              View Season Archive
+              View Season Schedule
             </button>
           </div>
         ) : (

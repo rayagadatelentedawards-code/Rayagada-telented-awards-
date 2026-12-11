@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Clock, Lock, Sparkles } from 'lucide-react';
-import { formatDateTime } from '../api.js';
+import { formatDateTime, parseIstTimestamp } from '../api.js';
 
 function splitDuration(ms) {
   const safe = Math.max(0, ms);
@@ -17,11 +17,11 @@ function splitDuration(ms) {
   };
 }
 
-export default function RegistrationTimer({ season }) {
+export default function RegistrationTimer({ season, onWindowChange }) {
   const [now, setNow] = useState(() => Date.now());
 
-  const startMs = season ? new Date(season.reg_start).getTime() : 0;
-  const endMs = season ? new Date(season.reg_end).getTime() : 0;
+  const startMs = season ? parseIstTimestamp(season.reg_start) : 0;
+  const endMs = season ? parseIstTimestamp(season.reg_end) : 0;
   const isCompleted = !season || season.status === 'completed';
 
   let phase = 'closed';
@@ -38,6 +38,14 @@ export default function RegistrationTimer({ season }) {
       remainingMs = 0;
     }
   }
+
+  const prevPhaseRef = useRef(phase);
+  useEffect(() => {
+    if (prevPhaseRef.current !== phase) {
+      prevPhaseRef.current = phase;
+      onWindowChange?.();
+    }
+  }, [phase, onWindowChange]);
 
   useEffect(() => {
     if (phase === 'closed') return undefined;

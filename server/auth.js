@@ -5,6 +5,26 @@ export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'rayagadatelentedawards@g
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Rayagada@2024';
 export const DEMO_MODE = process.env.DEMO_MODE !== 'false';
 
+// Admin datetime-local inputs have no offset; interpret them in India Standard Time (+05:30)
+export function parseIstTimestamp(str) {
+  if (!str) return NaN;
+  const s = String(str).trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s)) {
+    return new Date(`${s}${s.length === 16 ? ':00' : ''}+05:30`).getTime();
+  }
+  return new Date(s).getTime();
+}
+
+export function getWindowState(startStr, endStr) {
+  const now = Date.now();
+  const start = parseIstTimestamp(startStr);
+  const end = parseIstTimestamp(endStr);
+  if (Number.isNaN(start) || Number.isNaN(end)) return 'closed';
+  if (now < start) return 'upcoming';
+  if (now > end) return 'closed';
+  return 'open';
+}
+
 export function normalizePhone(raw) {
   const digits = String(raw || '').replace(/[^\d+]/g, '');
   if (!digits) return '';

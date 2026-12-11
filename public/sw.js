@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rta-pwa-v1';
+const CACHE_NAME = 'rta-pwa-v2';
 const CORE_SHELL = [
   '/',
   '/manifest.webmanifest',

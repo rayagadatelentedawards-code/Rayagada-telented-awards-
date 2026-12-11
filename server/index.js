@@ -21,6 +21,7 @@ import {
   getSessionFromRequest,
   normalizePhone,
   isValidPhone,
+  getWindowState,
   requireAdmin,
   requireVoter,
 } from './auth.js';
@@ -80,21 +81,7 @@ if (supabaseEnabled) {
 }
 
 function isWithinWindow(startStr, endStr) {
-  const now = Date.now();
-  const start = new Date(startStr).getTime();
-  const end = new Date(endStr).getTime();
-  if (Number.isNaN(start) || Number.isNaN(end)) return false;
-  return now >= start && now <= end;
-}
-
-function getWindowState(startStr, endStr) {
-  const now = Date.now();
-  const start = new Date(startStr).getTime();
-  const end = new Date(endStr).getTime();
-  if (Number.isNaN(start) || Number.isNaN(end)) return 'closed';
-  if (now < start) return 'upcoming';
-  if (now > end) return 'closed';
-  return 'open';
+  return getWindowState(startStr, endStr) === 'open';
 }
 
 function enrichSeason(season) {

@@ -39,7 +39,7 @@ const CULTURAL_SLIDES = [
   },
 ];
 
-export default function HomePage({ meta, onNavigate }) {
+export default function HomePage({ meta, onNavigate, onRefreshMeta }) {
   const { currentSeason, seasons = [], categories = [], stats = {}, founder } = meta || {};
   const [cultureIdx, setCultureIdx] = useState(0);
   const [gallerySlides, setGallerySlides] = useState([]);
@@ -333,7 +333,7 @@ export default function HomePage({ meta, onNavigate }) {
 
           {/* LOWER 2-COLUMN SECTION: REGISTRATION COUNTDOWN + 4 STATS CARDS */}
           <div className="landing-low-grid">
-            <RegistrationTimer season={currentSeason} />
+            <RegistrationTimer season={currentSeason} onWindowChange={onRefreshMeta} />
 
             <div className="grid-2" style={{ gap: 14 }}>
               <div className="stat-glass slice-reveal slice-delay-1">

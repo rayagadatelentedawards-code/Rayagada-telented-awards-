@@ -1,5 +1,6 @@
 // Offline in-app demo data store used only when running inside the Standalone Demo APK
 // (origin http://app.rayagadaawards.local) so every feature works 100% offline.
+import { parseIstTimestamp } from './api.js';
 
 const STORAGE_KEY = 'rta_standalone_demo_v2';
 
@@ -259,8 +260,8 @@ function saveState(state) {
 
 function getWindowState(startStr, endStr) {
   const now = Date.now();
-  const s = new Date(startStr).getTime();
-  const e = new Date(endStr).getTime();
+  const s = parseIstTimestamp(startStr);
+  const e = parseIstTimestamp(endStr);
   if (Number.isNaN(s) || Number.isNaN(e)) return 'closed';
   if (now < s) return 'upcoming';
   if (now > e) return 'closed';

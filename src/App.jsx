@@ -96,6 +96,23 @@ export default function App() {
       .finally(() => setLoading(false));
   }, [refreshMeta, refreshVoter, refreshAdmin]);
 
+  // Keep live season indicators, timer state, and QR config fresh across tabs & PWA resume
+  useEffect(() => {
+    const syncLive = () => {
+      if (document.visibilityState === 'visible') {
+        refreshMeta().catch(() => {});
+      }
+    };
+    window.addEventListener('focus', syncLive);
+    document.addEventListener('visibilitychange', syncLive);
+    const id = setInterval(syncLive, 30000);
+    return () => {
+      window.removeEventListener('focus', syncLive);
+      document.removeEventListener('visibilitychange', syncLive);
+      clearInterval(id);
+    };
+  }, [refreshMeta]);
+
   return (
     <>
       <div className="site-bg-backdrop" aria-hidden="true">
@@ -113,7 +130,7 @@ export default function App() {
           </div>
         ) : (
           <div key={page} className="page-slice-enter">
-            {page === 'home' && <HomePage meta={meta} onNavigate={navigate} />}
+            {page === 'home' && <HomePage meta={meta} onNavigate={navigate} onRefreshMeta={refreshMeta} />}
             {page === 'seasons' && <SeasonsPage meta={meta} onNavigate={navigate} />}
             {page === 'register' && (
               <RegisterPage meta={meta} onRefreshMeta={refreshMeta} onNavigate={navigate} />

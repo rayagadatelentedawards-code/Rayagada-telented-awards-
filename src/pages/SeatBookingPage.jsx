@@ -482,9 +482,27 @@ export default function SeatBookingPage({ meta }) {
         {!isBookingOpen ? (
           <div className="card" style={{ textAlign: 'center', padding: 40 }}>
             <Lock size={40} color="var(--gold)" style={{ margin: '0 auto 14px' }} />
-            <h2>Auditorium Seat Booking Closed — Time Is Off</h2>
+            <h2>
+              {activeSeason?.status !== 'completed' && activeSeason?.registration_window_state === 'upcoming'
+                ? `Season ${activeSeason.season_number} Seat Booking Opens Soon`
+                : 'Auditorium Seat Booking Closed — Time Is Off'}
+            </h2>
             <p style={{ color: 'var(--text-muted)', maxWidth: 540, margin: '0 auto 18px' }}>
-              All previous editions (Seasons 1, 2 &amp; 3) are completed and there are no open seat bookings right now. Seat selection &amp; QR booking will unlock automatically when the organization launches a new upcoming season.
+              {activeSeason?.status !== 'completed' && activeSeason?.registration_window_state === 'upcoming' ? (
+                <>
+                  Auditorium seat booking for <strong>{activeSeason.title}</strong> opens at{' '}
+                  <strong>{formatDateTime(activeSeason.reg_start)}</strong> (IST).
+                </>
+              ) : activeSeason?.status !== 'completed' ? (
+                <>
+                  Seat booking for <strong>{activeSeason.title}</strong> closed at{' '}
+                  <strong>{formatDateTime(activeSeason.reg_end)}</strong>.
+                </>
+              ) : (
+                <>
+                  All previous editions are completed and there are no open seat bookings right now. Seat selection &amp; QR booking will unlock automatically when the organization launches a new upcoming season.
+                </>
+              )}
             </p>
             <button className="btn btn-outline" onClick={() => setShowPosterModal(true)}>
               <ImageIcon size={15} /> Preview Auditorium Layout Plan

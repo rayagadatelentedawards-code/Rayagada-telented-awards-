@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { TALENT_CATEGORIES, SEASON3_MEMORIES } from './seed.js';
 import { AUDITORIUM_LAYOUT_SPEC } from './seatsSeed.js';
-import { ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_MODE, normalizePhone, isValidPhone } from './auth.js';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_MODE, normalizePhone, isValidPhone, getWindowState } from './auth.js';
 import { normalizeImageUpload } from './imageNormalize.js';
 
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'awards-uploads';
@@ -317,16 +317,6 @@ export function createSupabaseStore() {
     if (error) throw new Error(`Storage upload failed: ${error.message}`);
     const { data } = sb.storage.from(BUCKET).getPublicUrl(key);
     return data.publicUrl;
-  }
-
-  function getWindowState(startStr, endStr) {
-    const now = Date.now();
-    const start = new Date(startStr).getTime();
-    const end = new Date(endStr).getTime();
-    if (Number.isNaN(start) || Number.isNaN(end)) return 'closed';
-    if (now < start) return 'upcoming';
-    if (now > end) return 'closed';
-    return 'open';
   }
 
   function enrichSeason(season) {

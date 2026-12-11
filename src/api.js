@@ -41,11 +41,22 @@ export async function apiRequest(url, { method = 'GET', body, auth = 'none', isF
   return data;
 }
 
+// Interpret naive YYYY-MM-DDTHH:mm inputs in India Standard Time (+05:30)
+export function parseIstTimestamp(str) {
+  if (!str) return NaN;
+  const s = String(str).trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s)) {
+    return new Date(`${s}${s.length === 16 ? ':00' : ''}+05:30`).getTime();
+  }
+  return new Date(s).getTime();
+}
+
 export function formatDateTime(str) {
   if (!str) return '—';
-  const d = new Date(str);
-  if (Number.isNaN(d.getTime())) return str;
-  return d.toLocaleString('en-IN', {
+  const ms = parseIstTimestamp(str);
+  if (Number.isNaN(ms)) return str;
+  return new Date(ms).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -56,9 +67,12 @@ export function formatDateTime(str) {
 
 export function formatDateOnly(str) {
   if (!str) return '—';
-  const d = new Date(str);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(str).trim())
+    ? new Date(`${str.trim()}T00:00:00+05:30`)
+    : new Date(str);
   if (Number.isNaN(d.getTime())) return str;
   return d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
