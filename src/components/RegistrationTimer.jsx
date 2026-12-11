@@ -1,0 +1,124 @@
+import React, { useEffect, useState } from 'react';
+import { Clock, Lock, Sparkles } from 'lucide-react';
+import { formatDateTime } from '../api.js';
+
+function splitDuration(ms) {
+  const safe = Math.max(0, ms);
+  const totalSeconds = Math.floor(safe / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return {
+    days: String(days).padStart(2, '0'),
+    hours: String(hours).padStart(2, '0'),
+    minutes: String(minutes).padStart(2, '0'),
+    seconds: String(seconds).padStart(2, '0'),
+  };
+}
+
+export default function RegistrationTimer({ season }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  const startMs = season ? new Date(season.reg_start).getTime() : 0;
+  const endMs = season ? new Date(season.reg_end).getTime() : 0;
+  const isCompleted = !season || season.status === 'completed';
+
+  let phase = 'closed';
+  let remainingMs = 0;
+  if (!isCompleted && !Number.isNaN(startMs) && !Number.isNaN(endMs)) {
+    if (now < startMs) {
+      phase = 'upcoming';
+      remainingMs = startMs - now;
+    } else if (now <= endMs) {
+      phase = 'open';
+      remainingMs = endMs - now;
+    } else {
+      phase = 'closed';
+      remainingMs = 0;
+    }
+  }
+
+  useEffect(() => {
+    if (phase === 'closed') return undefined;
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [phase]);
+
+  if (!season) return null;
+
+  const parts =
+    phase === 'closed'
+      ? { days: '00', hours: '00', minutes: '00', seconds: '00' }
+      : splitDuration(remainingMs);
+
+  const totalWindow = Math.max(1, endMs - startMs);
+  const elapsedPct =
+    phase === 'open'
+      ? Math.min(100, Math.max(4, ((endMs - now) / totalWindow) * 100))
+      : phase === 'upcoming'
+        ? 100
+        : 0;
+
+  const tiles = [
+    { label: 'Days', value: parts.days },
+    { label: 'Hours', value: parts.hours },
+    { label: 'Minutes', value: parts.minutes },
+    { label: 'Seconds', value: parts.seconds },
+  ];
+
+  return (
+    <div className={`timer-card ${phase === 'closed' ? 'closed' : ''}`}>
+      <div>
+        <div style={{ marginBottom: 10 }}>
+          {phase === 'open' ? (
+            <span className="badge badge-green">
+              <span className="timer-live-dot" />
+              Season {season.season_number} Registration Open · Closes In
+            </span>
+          ) : phase === 'upcoming' ? (
+            <span className="badge badge-gold">
+              <Sparkles size={12} />
+              Season {season.season_number} Registration Opens In
+            </span>
+          ) : (
+            <span className="badge badge-crimson">
+              <Lock size={12} />
+              Time Is Off — Registration Closed
+            </span>
+          )}
+        </div>
+
+        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Clock size={14} color="var(--gold-bright)" />
+          {phase === 'upcoming'
+            ? `Opens: ${formatDateTime(season.reg_start)}`
+            : `Closes: ${formatDateTime(season.reg_end)}`}
+        </div>
+      </div>
+
+      <div className="timer-grid">
+        {tiles.map((t) => (
+          <div key={t.label} className="timer-tile">
+            <div key={`${t.label}-${t.value}`} className="timer-num">
+              {t.value}
+            </div>
+            <div className="timer-unit">{t.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {phase === 'closed' ? (
+        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+          Time is off — Online registration for Season {season.season_number} has stopped and closed.
+        </div>
+      ) : (
+        <div className="timer-progress-track" title="Remaining registration time">
+          <div className="timer-progress-bar" style={{ width: `${elapsedPct}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}

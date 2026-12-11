@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+uploads/
+.env
+*.apk
+*.apk.idsig
+android-demo-app/build/
+android-demo-app/assets/
+android-demo-app/android.jar
+android-demo-app/debug.keystore
+.DS_Store

@@ -1,0 +1,1137 @@
+import express from 'express';
+import multer from 'multer';
+import path from 'node:path';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { db, initSchema } from './db.js';
+import { seedDatabase } from './seed.js';
+import { ensureSeatsForSeason } from './seatsSeed.js';
+import {
+  ADMIN_EMAIL,
+  DEMO_MODE,
+  createOtp,
+  verifyOtp,
+  createSession,
+  getSessionFromRequest,
+  normalizePhone,
+  isValidPhone,
+  requireAdmin,
+  requireVoter,
+} from './auth.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.join(__dirname, '..');
+const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads');
+
+for (const sub of ['passports', 'works', 'gallery']) {
+  fs.mkdirSync(path.join(UPLOADS_DIR, sub), { recursive: true });
+}
+
+initSchema();
+seedDatabase();
+
+const app = express();
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true }));
+
+app.use('/uploads', express.static(UPLOADS_DIR));
+app.use('/assets', express.static(path.join(ROOT_DIR, 'public', 'assets')));
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    if (file.fieldname === 'passport_photo') {
+      cb(null, path.join(UPLOADS_DIR, 'passports'));
+    } else if (file.fieldname === 'work_file') {
+      cb(null, path.join(UPLOADS_DIR, 'works'));
+    } else if (file.fieldname === 'gallery_image') {
+      cb(null, path.join(UPLOADS_DIR, 'gallery'));
+    } else {
+      cb(null, UPLOADS_DIR);
+    }
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '') || '.bin';
+    const unique = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+    cb(null, unique);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB max
+});
+
+function isWithinWindow(startStr, endStr) {
+  const now = Date.now();
+  const start = new Date(startStr).getTime();
+  const end = new Date(endStr).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end)) return false;
+  return now >= start && now <= end;
+}
+
+function getWindowState(startStr, endStr) {
+  const now = Date.now();
+  const start = new Date(startStr).getTime();
+  const end = new Date(endStr).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end)) return 'closed';
+  if (now < start) return 'upcoming';
+  if (now > end) return 'closed';
+  return 'open';
+}
+
+function enrichSeason(season) {
+  if (!season) return null;
+  const regState = season.status === 'completed' ? 'closed' : getWindowState(season.reg_start, season.reg_end);
+  const voteState =
+    season.status === 'completed' || season.results_published
+      ? 'closed'
+      : getWindowState(season.vote_start, season.vote_end);
+  return {
+    ...season,
+    registration_window_state: regState,
+    voting_window_state: voteState,
+    is_registration_open: regState === 'open',
+    is_voting_open: voteState === 'open',
+  };
+}
+
+// ==========================================
+// PUBLIC INFO, SEASONS & CATEGORIES
+// ==========================================
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, show: 'Rayagada Talented Awards', organizer: 'Maa Majhighariani Entertainment Trust' });
+});
+
+app.get('/api/meta', (_req, res) => {
+  const seasons = db
+    .prepare('SELECT * FROM seasons ORDER BY season_number DESC')
+    .all()
+    .map(enrichSeason);
+  const currentSeason = seasons.find((s) => s.is_current === 1) || seasons[0] || null;
+  const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all();
+
+  const stats = {
+    total_categories: categories.length,
+    total_seasons: seasons.length,
+    current_participants: currentSeason
+      ? db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM participants WHERE season_id = ? AND payment_status = 'paid' AND approval_status = 'approved'"
+          )
+          .get(currentSeason.id).count
+      : 0,
+    current_votes: currentSeason
+      ? db.prepare('SELECT COUNT(*) AS count FROM votes WHERE season_id = ?').get(currentSeason.id).count
+      : 0,
+  };
+
+  res.json({
+    show_name: 'Rayagada Talented Awards',
+    organizer: 'Maa Majhighariani Entertainment Trust',
+    founder: {
+      name: 'Santosh Kumar Bacha (Supreet)',
+      title: 'Managing Trustee & Founder',
+      role_note: 'Present - Vice President of Zilla Kala Sanskruti Sangha Rayagada',
+      photo: '/assets/founder.jpg',
+    },
+    contact: {
+      phone: '+91 95565 78513',
+      email: 'mmetrgda@gmail.com',
+      address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+    },
+    seasons,
+    currentSeason,
+    categories,
+    stats,
+  });
+});
+
+app.get('/api/seasons/:id/results', (req, res) => {
+  const seasonId = Number(req.params.id);
+  const season = enrichSeason(db.prepare('SELECT * FROM seasons WHERE id = ?').get(seasonId));
+  if (!season) return res.status(404).json({ error: 'Season not found.' });
+
+  const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all();
+  const winners = db
+    .prepare('SELECT * FROM season_winners WHERE season_id = ?')
+    .all(seasonId);
+  const winnerMap = new Map(winners.map((w) => [w.category_id, w]));
+
+  const leaderboardRows = db
+    .prepare(
+      `SELECT p.id, p.category_id, p.full_name, p.passport_photo_path, p.work_link, p.work_file_path,
+              p.registration_code, COUNT(v.id) AS vote_count
+       FROM participants p
+       LEFT JOIN votes v ON v.participant_id = p.id AND v.season_id = p.season_id
+       WHERE p.season_id = ? AND p.payment_status = 'paid' AND p.approval_status = 'approved'
+       GROUP BY p.id
+       ORDER BY vote_count DESC, p.id ASC`
+    )
+    .all(seasonId);
+
+  const byCategory = {};
+  for (const row of leaderboardRows) {
+    if (!byCategory[row.category_id]) byCategory[row.category_id] = [];
+    byCategory[row.category_id].push(row);
+  }
+
+  const results = categories.map((cat) => {
+    const officialWinner = winnerMap.get(cat.id) || null;
+    const nominees = byCategory[cat.id] || [];
+    return {
+      category_id: cat.id,
+      category_name: cat.name,
+      group_name: cat.group_name,
+      official_winner: officialWinner,
+      nominees,
+      leader: nominees[0] || null,
+    };
+  });
+
+  res.json({ season, results });
+});
+
+// ==========================================
+// PARTICIPANT REGISTRATION (NO LOGIN NEEDED)
+// ==========================================
+
+app.post(
+  '/api/registrations',
+  upload.fields([
+    { name: 'passport_photo', maxCount: 1 },
+    { name: 'work_file', maxCount: 1 },
+  ]),
+  (req, res) => {
+    try {
+      const {
+        season_id,
+        category_id,
+        full_name,
+        email,
+        whatsapp,
+        full_address,
+        work_link = '',
+      } = req.body;
+
+      const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(Number(season_id));
+      if (!season) {
+        return res.status(404).json({ error: 'Selected season not found.' });
+      }
+      if (season.status === 'completed' || !isWithinWindow(season.reg_start, season.reg_end)) {
+        return res.status(403).json({
+          error: 'Online registration is currently closed for this season.',
+        });
+      }
+
+      const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(Number(category_id));
+      if (!category) {
+        return res.status(400).json({ error: 'Please select a valid talent category.' });
+      }
+
+      if (!full_name?.trim() || !email?.trim() || !whatsapp?.trim() || !full_address?.trim()) {
+        return res.status(400).json({
+          error: 'Full name, email, WhatsApp number, and full address are required.',
+        });
+      }
+
+      const passportFile = req.files?.passport_photo?.[0];
+      const workFile = req.files?.work_file?.[0];
+
+      if (!passportFile) {
+        return res.status(400).json({ error: 'Passport-size photograph is required.' });
+      }
+      if (!work_link.trim() && !workFile) {
+        return res.status(400).json({
+          error: 'Please provide either a work/performance link or upload a performance file.',
+        });
+      }
+
+      const passportPath = `/uploads/passports/${passportFile.filename}`;
+      const workFilePath = workFile ? `/uploads/works/${workFile.filename}` : '';
+      const regCode = `RTA-S${season.season_number}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+      const result = db
+        .prepare(
+          `INSERT INTO participants (
+            season_id, category_id, registration_code, full_name, email, whatsapp,
+            full_address, work_link, work_file_path, passport_photo_path,
+            payment_status, payment_amount, approval_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'approved')`
+        )
+        .run(
+          season.id,
+          category.id,
+          regCode,
+          full_name.trim(),
+          email.trim(),
+          whatsapp.trim(),
+          full_address.trim(),
+          work_link.trim(),
+          workFilePath,
+          passportPath,
+          season.registration_fee
+        );
+
+      const participant = db
+        .prepare(
+          `SELECT p.*, c.name AS category_name, s.title AS season_title, s.season_number
+           FROM participants p
+           JOIN categories c ON c.id = p.category_id
+           JOIN seasons s ON s.id = p.season_id
+           WHERE p.id = ?`
+        )
+        .get(Number(result.lastInsertRowid));
+
+      res.status(201).json({
+        participant,
+        fee_required: season.registration_fee,
+        message: 'Details saved. Complete the fixed registration fee payment to finalize registration.',
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message || 'Registration failed.' });
+    }
+  }
+);
+
+app.post('/api/registrations/:id/pay', (req, res) => {
+  const id = Number(req.params.id);
+  const { payment_method = 'UPI', payer_reference = '' } = req.body || {};
+
+  const participant = db
+    .prepare(
+      `SELECT p.*, s.registration_fee, s.reg_start, s.reg_end, s.status AS season_status,
+              c.name AS category_name, s.title AS season_title
+       FROM participants p
+       JOIN seasons s ON s.id = p.season_id
+       JOIN categories c ON c.id = p.category_id
+       WHERE p.id = ?`
+    )
+    .get(id);
+
+  if (!participant) {
+    return res.status(404).json({ error: 'Registration record not found.' });
+  }
+  if (participant.payment_status === 'paid') {
+    return res.json({ participant, message: 'Registration fee already paid.' });
+  }
+
+  const txnId = `PAY-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  db.prepare(
+    `UPDATE participants
+     SET payment_status = 'paid',
+         payment_amount = ?,
+         payment_txn_id = ?,
+         payment_method = ?
+     WHERE id = ?`
+  ).run(
+    participant.registration_fee,
+    payer_reference.trim() ? `${txnId} (${payer_reference.trim()})` : txnId,
+    payment_method,
+    id
+  );
+
+  const updated = db
+    .prepare(
+      `SELECT p.*, c.name AS category_name, s.title AS season_title, s.season_number
+       FROM participants p
+       JOIN categories c ON c.id = p.category_id
+       JOIN seasons s ON s.id = p.season_id
+       WHERE p.id = ?`
+    )
+    .get(id);
+
+  res.json({
+    participant: updated,
+    message: 'Payment confirmed! Your Rayagada Talented Awards registration is complete.',
+  });
+});
+
+// Public nominee listing for a season
+app.get('/api/seasons/:id/nominees', (req, res) => {
+  const seasonId = Number(req.params.id);
+  const categoryId = req.query.category_id ? Number(req.query.category_id) : null;
+
+  let sql = `
+    SELECT p.id, p.season_id, p.category_id, p.registration_code, p.full_name,
+           p.work_link, p.work_file_path, p.passport_photo_path, p.created_at,
+           c.name AS category_name, c.group_name,
+           COUNT(v.id) AS vote_count
+    FROM participants p
+    JOIN categories c ON c.id = p.category_id
+    LEFT JOIN votes v ON v.participant_id = p.id AND v.season_id = p.season_id
+    WHERE p.season_id = ? AND p.payment_status = 'paid' AND p.approval_status = 'approved'
+  `;
+  const params = [seasonId];
+  if (categoryId) {
+    sql += ' AND p.category_id = ?';
+    params.push(categoryId);
+  }
+  sql += ' GROUP BY p.id ORDER BY c.sort_order ASC, vote_count DESC, p.full_name ASC';
+
+  const nominees = db.prepare(sql).all(...params);
+  res.json({ nominees });
+});
+
+// ==========================================
+// VOTER PHONE OTP & PROFILE / VOTING SYSTEM
+// ==========================================
+
+app.post('/api/voter/request-otp', (req, res) => {
+  const { full_name, phone } = req.body || {};
+  const normalized = normalizePhone(phone);
+  if (!isValidPhone(normalized)) {
+    return res.status(400).json({ error: 'Please enter a valid 10-digit or +91 phone number.' });
+  }
+
+  const existing = db.prepare('SELECT * FROM voters WHERE phone = ?').get(normalized);
+  if (!existing && !String(full_name || '').trim()) {
+    return res.status(400).json({ error: 'Full name is required for new voter registration.' });
+  }
+
+  const { code, expiresAt } = createOtp(normalized, 'voter_phone');
+  console.log(`[VOTER OTP] Phone: ${normalized} | Code: ${code}`);
+
+  res.json({
+    ok: true,
+    phone: normalized,
+    is_existing_voter: Boolean(existing),
+    expires_at: expiresAt,
+    demo_otp: DEMO_MODE ? code : undefined,
+    message: DEMO_MODE
+      ? `Verification OTP sent to ${normalized} (Demo Mode OTP: ${code})`
+      : `Verification OTP sent via SMS to ${normalized}.`,
+  });
+});
+
+app.post('/api/voter/verify-otp', (req, res) => {
+  const { full_name, phone, otp } = req.body || {};
+  const normalized = normalizePhone(phone);
+  if (!isValidPhone(normalized)) {
+    return res.status(400).json({ error: 'Invalid phone number.' });
+  }
+
+  const check = verifyOtp(normalized, 'voter_phone', otp);
+  if (!check.ok) {
+    return res.status(400).json({ error: check.error });
+  }
+
+  let voter = db.prepare('SELECT * FROM voters WHERE phone = ?').get(normalized);
+  if (!voter) {
+    const nameToSave = String(full_name || '').trim() || 'Verified Voter';
+    const inserted = db
+      .prepare('INSERT INTO voters (full_name, phone, phone_verified) VALUES (?, ?, 1)')
+      .run(nameToSave, normalized);
+    voter = db.prepare('SELECT * FROM voters WHERE id = ?').get(Number(inserted.lastInsertRowid));
+  } else if (String(full_name || '').trim() && voter.full_name !== full_name.trim()) {
+    db.prepare('UPDATE voters SET full_name = ?, phone_verified = 1 WHERE id = ?').run(
+      full_name.trim(),
+      voter.id
+    );
+    voter = db.prepare('SELECT * FROM voters WHERE id = ?').get(voter.id);
+  }
+
+  const session = createSession('voter', voter.id, normalized);
+  res.json({
+    token: session.token,
+    voter,
+    message: 'Phone number verified! Your voter profile is active.',
+  });
+});
+
+app.get('/api/voter/me', (req, res) => {
+  const session = getSessionFromRequest(req);
+  if (!session || session.role !== 'voter' || !session.subject_id) {
+    return res.json({ voter: null, history: [] });
+  }
+  const voter = db.prepare('SELECT * FROM voters WHERE id = ?').get(session.subject_id);
+  if (!voter) {
+    return res.json({ voter: null, history: [] });
+  }
+
+  const history = db
+    .prepare(
+      `SELECT v.id, v.season_id, v.category_id, v.participant_id, v.created_at,
+              s.season_number, s.title AS season_title,
+              c.name AS category_name,
+              p.full_name AS candidate_name, p.registration_code
+       FROM votes v
+       JOIN seasons s ON s.id = v.season_id
+       JOIN categories c ON c.id = v.category_id
+       JOIN participants p ON p.id = v.participant_id
+       WHERE v.voter_id = ?
+       ORDER BY v.created_at DESC`
+    )
+    .all(voter.id);
+
+  res.json({ voter, history });
+});
+
+app.post('/api/voter/logout', (req, res) => {
+  const session = getSessionFromRequest(req);
+  if (session) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(session.token);
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/votes', requireVoter, (req, res) => {
+  const { season_id, participant_id } = req.body || {};
+  const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(Number(season_id));
+  if (!season) {
+    return res.status(404).json({ error: 'Season not found.' });
+  }
+  if (
+    season.status === 'completed' ||
+    season.results_published ||
+    !isWithinWindow(season.vote_start, season.vote_end)
+  ) {
+    return res.status(403).json({
+      error: 'Public voting is currently closed for this season.',
+    });
+  }
+
+  const participant = db
+    .prepare(
+      `SELECT p.*, c.name AS category_name
+       FROM participants p
+       JOIN categories c ON c.id = p.category_id
+       WHERE p.id = ? AND p.season_id = ? AND p.payment_status = 'paid' AND p.approval_status = 'approved'`
+    )
+    .get(Number(participant_id), season.id);
+
+  if (!participant) {
+    return res.status(404).json({ error: 'Eligible candidate not found for this season.' });
+  }
+
+  const existingVote = db
+    .prepare('SELECT * FROM votes WHERE season_id = ? AND voter_id = ? AND category_id = ?')
+    .get(season.id, req.voter.id, participant.category_id);
+
+  if (existingVote) {
+    return res.status(409).json({
+      error: `You have already voted in "${participant.category_name}" for this season. One vote per category is allowed.`,
+    });
+  }
+
+  db.prepare(
+    'INSERT INTO votes (season_id, voter_id, category_id, participant_id) VALUES (?, ?, ?, ?)'
+  ).run(season.id, req.voter.id, participant.category_id, participant.id);
+
+  res.status(201).json({
+    ok: true,
+    category_id: participant.category_id,
+    category_name: participant.category_name,
+    participant_id: participant.id,
+    candidate_name: participant.full_name,
+    message: `Vote recorded for ${participant.full_name} in ${participant.category_name}!`,
+  });
+});
+
+// ==========================================
+// GALLERY & CONTACT
+// ==========================================
+
+app.get('/api/gallery', (req, res) => {
+  const seasonId = req.query.season_id ? Number(req.query.season_id) : null;
+  let sql = `
+    SELECT g.*, s.season_number, s.title AS season_title
+    FROM gallery_images g
+    LEFT JOIN seasons s ON s.id = g.season_id
+  `;
+  const params = [];
+  if (seasonId) {
+    sql += ' WHERE g.season_id = ?';
+    params.push(seasonId);
+  }
+  sql += ' ORDER BY g.created_at DESC, g.id DESC';
+  const images = db.prepare(sql).all(...params);
+  res.json({ images });
+});
+
+app.post('/api/contact', (req, res) => {
+  const { name, email, phone = '', subject = '', message } = req.body || {};
+  if (!name?.trim() || !email?.trim() || !message?.trim()) {
+    return res.status(400).json({ error: 'Name, email, and message are required.' });
+  }
+  db.prepare(
+    'INSERT INTO contact_messages (name, email, phone, subject, message) VALUES (?, ?, ?, ?, ?)'
+  ).run(name.trim(), email.trim(), phone.trim(), subject.trim(), message.trim());
+
+  res.status(201).json({
+    ok: true,
+    message: 'Thank you! Your message has been sent to Maa Majhighariani Entertainment Trust.',
+  });
+});
+
+// ==========================================
+// ADMIN EMAIL + OTP AUTH & CONSOLE APIS
+// ==========================================
+
+app.post('/api/admin/request-otp', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email) {
+    return res.status(400).json({ error: 'Admin email is required.' });
+  }
+  if (email !== ADMIN_EMAIL) {
+    return res.status(403).json({
+      error: `Unauthorized email. Only the registered administrator (${ADMIN_EMAIL}) can access Admin Login.`,
+    });
+  }
+
+  const { code, expiresAt } = createOtp(email, 'admin_email');
+  console.log(`[ADMIN OTP] Email: ${email} | Code: ${code}`);
+
+  res.json({
+    ok: true,
+    email,
+    expires_at: expiresAt,
+    demo_otp: DEMO_MODE ? code : undefined,
+    message: DEMO_MODE
+      ? `Admin OTP sent to ${email} (Demo Mode OTP: ${code})`
+      : `Admin login OTP sent to ${email}.`,
+  });
+});
+
+app.post('/api/admin/verify-otp', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const otp = String(req.body?.otp || '').trim();
+
+  if (email !== ADMIN_EMAIL) {
+    return res.status(403).json({ error: 'Unauthorized admin email.' });
+  }
+
+  const check = verifyOtp(email, 'admin_email', otp);
+  if (!check.ok) {
+    return res.status(400).json({ error: check.error });
+  }
+
+  const session = createSession('admin', null, email);
+  res.json({
+    token: session.token,
+    admin: { email },
+    message: 'Admin authenticated successfully.',
+  });
+});
+
+app.get('/api/admin/me', (req, res) => {
+  const session = getSessionFromRequest(req);
+  if (!session || session.role !== 'admin') {
+    return res.json({ admin: null });
+  }
+  res.json({ admin: { email: session.identifier } });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  const session = getSessionFromRequest(req);
+  if (session && session.role === 'admin') {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(session.token);
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/overview', requireAdmin, (req, res) => {
+  const seasons = db.prepare('SELECT * FROM seasons ORDER BY season_number DESC').all().map(enrichSeason);
+  const participants = db
+    .prepare(
+      `SELECT p.*, c.name AS category_name, s.season_number, s.title AS season_title,
+              (SELECT COUNT(*) FROM votes v WHERE v.participant_id = p.id) AS vote_count
+       FROM participants p
+       JOIN categories c ON c.id = p.category_id
+       JOIN seasons s ON s.id = p.season_id
+       ORDER BY p.created_at DESC, p.id DESC`
+    )
+    .all();
+  const messages = db.prepare('SELECT * FROM contact_messages ORDER BY created_at DESC').all();
+  const votersCount = db.prepare('SELECT COUNT(*) AS count FROM voters').get().count;
+
+  res.json({ seasons, participants, messages, voters_count: votersCount });
+});
+
+app.post('/api/admin/seasons', requireAdmin, (req, res) => {
+  try {
+    const {
+      season_number,
+      title,
+      subtitle = '',
+      status = 'upcoming',
+      event_date,
+      venue,
+      description = '',
+      registration_fee = 399,
+      reg_start,
+      reg_end,
+      vote_start,
+      vote_end,
+      is_current = true,
+    } = req.body;
+
+    if (!season_number || !title?.trim() || !event_date || !venue?.trim() || !reg_start || !reg_end) {
+      return res.status(400).json({ error: 'Season number, title, event date, venue, and registration window are required.' });
+    }
+
+    if (is_current) {
+      db.prepare('UPDATE seasons SET is_current = 0').run();
+    }
+
+    const inserted = db
+      .prepare(
+        `INSERT INTO seasons (
+          season_number, title, subtitle, status, event_date, venue, description,
+          registration_fee, reg_start, reg_end, vote_start, vote_end, is_current
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        Number(season_number),
+        title.trim(),
+        subtitle.trim(),
+        status,
+        event_date,
+        venue.trim(),
+        description.trim(),
+        Number(registration_fee),
+        reg_start,
+        reg_end,
+        vote_start || reg_start,
+        vote_end || reg_end,
+        is_current ? 1 : 0
+      );
+
+    const created = enrichSeason(
+      db.prepare('SELECT * FROM seasons WHERE id = ?').get(Number(inserted.lastInsertRowid))
+    );
+    res.status(201).json({ season: created, message: 'New season created successfully.' });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Could not create season.' });
+  }
+});
+
+app.put('/api/admin/seasons/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM seasons WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Season not found.' });
+
+  const {
+    title = existing.title,
+    subtitle = existing.subtitle,
+    status = existing.status,
+    event_date = existing.event_date,
+    venue = existing.venue,
+    description = existing.description,
+    registration_fee = existing.registration_fee,
+    reg_start = existing.reg_start,
+    reg_end = existing.reg_end,
+    vote_start = existing.vote_start,
+    vote_end = existing.vote_end,
+    is_current = Boolean(existing.is_current),
+  } = req.body;
+
+  if (is_current) {
+    db.prepare('UPDATE seasons SET is_current = 0').run();
+  }
+
+  db.prepare(
+    `UPDATE seasons
+     SET title = ?, subtitle = ?, status = ?, event_date = ?, venue = ?, description = ?,
+         registration_fee = ?, reg_start = ?, reg_end = ?, vote_start = ?, vote_end = ?,
+         is_current = ?
+     WHERE id = ?`
+  ).run(
+    title.trim(),
+    subtitle.trim(),
+    status,
+    event_date,
+    venue.trim(),
+    description.trim(),
+    Number(registration_fee),
+    reg_start,
+    reg_end,
+    vote_start,
+    vote_end,
+    is_current ? 1 : 0,
+    id
+  );
+
+  const updated = enrichSeason(db.prepare('SELECT * FROM seasons WHERE id = ?').get(id));
+  res.json({ season: updated, message: 'Season updated successfully.' });
+});
+
+app.patch('/api/admin/participants/:id/status', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const { approval_status } = req.body || {};
+  if (!['pending', 'approved', 'rejected'].includes(approval_status)) {
+    return res.status(400).json({ error: 'Invalid approval status.' });
+  }
+  db.prepare('UPDATE participants SET approval_status = ? WHERE id = ?').run(approval_status, id);
+  res.json({ ok: true, approval_status });
+});
+
+app.post('/api/admin/seasons/:id/finalize-winners', requireAdmin, (req, res) => {
+  const seasonId = Number(req.params.id);
+  const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(seasonId);
+  if (!season) return res.status(404).json({ error: 'Season not found.' });
+
+  const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all();
+  const topQuery = db.prepare(`
+    SELECT p.id, p.full_name, p.passport_photo_path, COUNT(v.id) AS vote_count
+    FROM participants p
+    LEFT JOIN votes v ON v.participant_id = p.id AND v.season_id = p.season_id
+    WHERE p.season_id = ? AND p.category_id = ? AND p.payment_status = 'paid' AND p.approval_status = 'approved'
+    GROUP BY p.id
+    ORDER BY vote_count DESC, p.created_at ASC
+    LIMIT 1
+  `);
+
+  const upsertWinner = db.prepare(`
+    INSERT INTO season_winners (season_id, category_id, participant_id, winner_name, winner_photo_path, vote_count)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(season_id, category_id) DO UPDATE SET
+      participant_id = excluded.participant_id,
+      winner_name = excluded.winner_name,
+      winner_photo_path = excluded.winner_photo_path,
+      vote_count = excluded.vote_count
+  `);
+
+  let winnersCount = 0;
+  for (const cat of categories) {
+    const top = topQuery.get(seasonId, cat.id);
+    if (top) {
+      upsertWinner.run(
+        seasonId,
+        cat.id,
+        top.id,
+        top.full_name,
+        top.passport_photo_path || '',
+        top.vote_count
+      );
+      winnersCount += 1;
+    }
+  }
+
+  db.prepare("UPDATE seasons SET results_published = 1, status = 'completed' WHERE id = ?").run(
+    seasonId
+  );
+
+  res.json({
+    ok: true,
+    winners_count: winnersCount,
+    message: `Season ${season.season_number} results finalized! Winners selected by highest votes across ${winnersCount} active categories.`,
+  });
+});
+
+app.post('/api/admin/gallery', requireAdmin, upload.single('gallery_image'), (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: 'Image file is required.' });
+  }
+  const { season_id, title, caption = '', tag = 'Event' } = req.body;
+  if (!title?.trim()) {
+    return res.status(400).json({ error: 'Image title is required.' });
+  }
+  const imagePath = `/uploads/gallery/${req.file.filename}`;
+  const inserted = db
+    .prepare(
+      'INSERT INTO gallery_images (season_id, title, caption, tag, image_path) VALUES (?, ?, ?, ?, ?)'
+    )
+    .run(season_id ? Number(season_id) : null, title.trim(), caption.trim(), tag.trim(), imagePath);
+
+  const item = db.prepare('SELECT * FROM gallery_images WHERE id = ?').get(Number(inserted.lastInsertRowid));
+  res.status(201).json({ image: item, message: 'Gallery photo uploaded.' });
+});
+
+app.delete('/api/admin/gallery/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM gallery_images WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Gallery item not found.' });
+  db.prepare('DELETE FROM gallery_images WHERE id = ?').run(id);
+  if (existing.image_path.startsWith('/uploads/')) {
+    const diskPath = path.join(ROOT_DIR, existing.image_path);
+    if (fs.existsSync(diskPath)) {
+      fs.unlinkSync(diskPath);
+    }
+  }
+  res.json({ ok: true });
+});
+
+// ==========================================
+// AUDITORIUM SEAT BOOKING (BOOKMYSHOW STYLE)
+// ==========================================
+
+app.get('/api/seasons/:id/seats', (req, res) => {
+  const seasonId = Number(req.params.id);
+  const season = enrichSeason(db.prepare('SELECT * FROM seasons WHERE id = ?').get(seasonId));
+  if (!season) return res.status(404).json({ error: 'Season not found.' });
+
+  ensureSeatsForSeason(seasonId);
+
+  const sections = db
+    .prepare('SELECT * FROM seat_sections WHERE season_id = ? ORDER BY sort_order ASC')
+    .all(seasonId);
+
+  const seats = db
+    .prepare(
+      `SELECT s.*, sec.label AS section_label, sec.price
+       FROM seats s
+       JOIN seat_sections sec ON sec.season_id = s.season_id AND sec.code = s.section_code
+       WHERE s.season_id = ?
+       ORDER BY s.sort_order ASC`
+    )
+    .all(seasonId);
+
+  const available = seats.filter((s) => s.status === 'available').length;
+  const booked = seats.length - available;
+
+  res.json({
+    season,
+    sections,
+    seats,
+    summary: { total: seats.length, available, booked },
+  });
+});
+
+app.post('/api/seasons/:id/seats/book', (req, res) => {
+  const seasonId = Number(req.params.id);
+  const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(seasonId);
+  if (!season) return res.status(404).json({ error: 'Season not found.' });
+  if (season.status === 'completed' && !season.is_current) {
+    return res.status(403).json({ error: 'Seat booking is closed for archived seasons.' });
+  }
+
+  const {
+    seat_codes,
+    booker_name,
+    whatsapp,
+    email = '',
+    payment_method = 'UPI',
+    payer_reference = '',
+  } = req.body || {};
+
+  if (!Array.isArray(seat_codes) || seat_codes.length === 0) {
+    return res.status(400).json({ error: 'Please select at least one available seat.' });
+  }
+  if (seat_codes.length > 10) {
+    return res.status(400).json({ error: 'You can book up to 10 seats per transaction.' });
+  }
+  if (!String(booker_name || '').trim()) {
+    return res.status(400).json({ error: 'Full name is required to confirm your seat booking.' });
+  }
+
+  const normalizedWa = normalizePhone(whatsapp);
+  if (!isValidPhone(normalizedWa)) {
+    return res.status(400).json({ error: 'Please enter a valid 10-digit or +91 WhatsApp number.' });
+  }
+
+  ensureSeatsForSeason(seasonId);
+
+  const uniqueCodes = [...new Set(seat_codes.map((c) => String(c).trim()))];
+  const placeholders = uniqueCodes.map(() => '?').join(',');
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const selectedRows = db
+      .prepare(
+        `SELECT s.*, sec.label AS section_label, sec.price
+         FROM seats s
+         JOIN seat_sections sec ON sec.season_id = s.season_id AND sec.code = s.section_code
+         WHERE s.season_id = ? AND s.seat_code IN (${placeholders})`
+      )
+      .all(seasonId, ...uniqueCodes);
+
+    if (selectedRows.length !== uniqueCodes.length) {
+      db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'One or more selected seats do not exist.' });
+    }
+
+    const unavailable = selectedRows.filter((s) => s.status !== 'available');
+    if (unavailable.length > 0) {
+      db.exec('ROLLBACK');
+      const labels = unavailable.map((s) => `${s.section_label} ${s.row_label}-${s.seat_number}`).join(', ');
+      return res.status(409).json({
+        error: `Seat(s) not available (already booked): ${labels}. Please choose green available seats.`,
+      });
+    }
+
+    const totalAmount = selectedRows.reduce((sum, s) => sum + Number(s.price), 0);
+    const bookingCode = `SEAT-S${season.season_number}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const txnId = `PAY-SEAT-${Date.now().toString(36).toUpperCase()}${
+      String(payer_reference || '').trim() ? ` (${String(payer_reference).trim()})` : ''
+    }`;
+
+    const displaySeats = selectedRows.map((s) => ({
+      seat_code: s.seat_code,
+      section_label: s.section_label,
+      row_label: s.row_label,
+      seat_number: s.seat_number,
+      price: s.price,
+    }));
+
+    const inserted = db
+      .prepare(
+        `INSERT INTO seat_bookings (
+          season_id, booking_code, booker_name, whatsapp, email,
+          seat_codes_json, seat_count, total_amount, payment_method, payment_txn_id, payment_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid')`
+      )
+      .run(
+        seasonId,
+        bookingCode,
+        String(booker_name).trim(),
+        normalizedWa,
+        String(email || '').trim(),
+        JSON.stringify(displaySeats),
+        displaySeats.length,
+        totalAmount,
+        payment_method,
+        txnId
+      );
+
+    const bookingId = Number(inserted.lastInsertRowid);
+    db.prepare(
+      `UPDATE seats
+       SET status = 'booked', booking_id = ?
+       WHERE season_id = ? AND seat_code IN (${placeholders}) AND status = 'available'`
+    ).run(bookingId, seasonId, ...uniqueCodes);
+
+    db.exec('COMMIT');
+
+    const booking = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
+    res.status(201).json({
+      booking: { ...booking, seats: displaySeats },
+      message: `Booking Confirmed! ${displaySeats.length} seat(s) reserved for ${booking.booker_name} (${normalizedWa}). Booking ID: ${bookingCode}`,
+    });
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    res.status(500).json({ error: err.message || 'Could not complete seat booking.' });
+  }
+});
+
+app.get('/api/seasons/:id/seats/lookup', (req, res) => {
+  const seasonId = Number(req.params.id);
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.json({ bookings: [] });
+
+  const normalizedPhone = normalizePhone(q);
+  const rows = db
+    .prepare(
+      `SELECT * FROM seat_bookings
+       WHERE season_id = ? AND payment_status = 'paid'
+         AND (UPPER(booking_code) = UPPER(?) OR whatsapp = ? OR whatsapp LIKE ?)
+       ORDER BY created_at DESC`
+    )
+    .all(seasonId, q, normalizedPhone, `%${q}%`);
+
+  const bookings = rows.map((b) => ({
+    ...b,
+    seats: JSON.parse(b.seat_codes_json || '[]'),
+  }));
+  res.json({ bookings });
+});
+
+// ADMIN SEAT MANAGEMENT
+app.get('/api/admin/seasons/:id/seats', requireAdmin, (req, res) => {
+  const seasonId = Number(req.params.id);
+  ensureSeatsForSeason(seasonId);
+
+  const sections = db
+    .prepare('SELECT * FROM seat_sections WHERE season_id = ? ORDER BY sort_order ASC')
+    .all(seasonId);
+  const seats = db
+    .prepare('SELECT * FROM seats WHERE season_id = ? ORDER BY sort_order ASC')
+    .all(seasonId);
+  const bookings = db
+    .prepare('SELECT * FROM seat_bookings WHERE season_id = ? ORDER BY created_at DESC')
+    .all(seasonId)
+    .map((b) => ({ ...b, seats: JSON.parse(b.seat_codes_json || '[]') }));
+
+  res.json({ sections, seats, bookings });
+});
+
+app.patch('/api/admin/seats/section-price', requireAdmin, (req, res) => {
+  const { season_id, code, price, apply_all = false } = req.body || {};
+  const seasonId = Number(season_id);
+  const numPrice = Number(price);
+  if (!seasonId || Number.isNaN(numPrice) || numPrice < 0) {
+    return res.status(400).json({ error: 'Valid season and non-negative seat amount required.' });
+  }
+  if (apply_all) {
+    db.prepare('UPDATE seat_sections SET price = ? WHERE season_id = ?').run(numPrice, seasonId);
+  } else {
+    db.prepare('UPDATE seat_sections SET price = ? WHERE season_id = ? AND code = ?').run(
+      numPrice,
+      seasonId,
+      String(code || '')
+    );
+  }
+  res.json({ ok: true, message: 'Auditorium seat pricing updated.' });
+});
+
+app.patch('/api/admin/seats/toggle', requireAdmin, (req, res) => {
+  const { season_id, status, seat_codes, section_code, row_label } = req.body || {};
+  const seasonId = Number(season_id);
+  if (!['available', 'booked'].includes(status)) {
+    return res.status(400).json({ error: 'Status must be available or booked.' });
+  }
+
+  if (Array.isArray(seat_codes) && seat_codes.length > 0) {
+    const placeholders = seat_codes.map(() => '?').join(',');
+    db.prepare(
+      `UPDATE seats SET status = ?, booking_id = CASE WHEN ? = 'available' THEN NULL ELSE booking_id END
+       WHERE season_id = ? AND seat_code IN (${placeholders})`
+    ).run(status, status, seasonId, ...seat_codes);
+  } else if (section_code && row_label) {
+    db.prepare(
+      `UPDATE seats SET status = ?, booking_id = CASE WHEN ? = 'available' THEN NULL ELSE booking_id END
+       WHERE season_id = ? AND section_code = ? AND row_label = ?`
+    ).run(status, status, seasonId, section_code, row_label);
+  } else if (section_code) {
+    db.prepare(
+      `UPDATE seats SET status = ?, booking_id = CASE WHEN ? = 'available' THEN NULL ELSE booking_id END
+       WHERE season_id = ? AND section_code = ?`
+    ).run(status, status, seasonId, section_code);
+  } else {
+    return res.status(400).json({ error: 'Specify seat_codes or section_code.' });
+  }
+
+  res.json({ ok: true, message: `Updated seat availability to ${status}.` });
+});
+
+app.post('/api/admin/seat-bookings/:id/cancel', requireAdmin, (req, res) => {
+  const bookingId = Number(req.params.id);
+  const booking = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
+  if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare("UPDATE seat_bookings SET payment_status = 'cancelled' WHERE id = ?").run(bookingId);
+    db.prepare("UPDATE seats SET status = 'available', booking_id = NULL WHERE booking_id = ?").run(
+      bookingId
+    );
+    db.exec('COMMIT');
+    res.json({ ok: true, message: `Booking ${booking.booking_code} cancelled and seats released.` });
+  } catch (err) {
+    db.exec('ROLLBACK');
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Serve built frontend in production (or whenever dist exists)
+const DIST_DIR = path.join(ROOT_DIR, 'dist');
+if (fs.existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR));
+  app.get('/{*splat}', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/assets')) {
+      return next();
+    }
+    res.sendFile(path.join(DIST_DIR, 'index.html'));
+  });
+}
+
+const PORT = Number(process.env.PORT || 3000);
+app.listen(PORT, () => {
+  console.log(`Rayagada Talented Awards server running on http://localhost:${PORT}`);
+  console.log(`Admin OTP Email: ${ADMIN_EMAIL} | Demo OTP Mode: ${DEMO_MODE}`);
+});

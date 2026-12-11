@@ -1,0 +1,1128 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ShieldCheck,
+  Mail,
+  LogOut,
+  Calendar,
+  Users,
+  Image as ImageIcon,
+  Trophy,
+  MessageSquare,
+  Plus,
+  Save,
+  Trash2,
+  CheckCircle2,
+  AlertCircle,
+  ExternalLink,
+  Armchair,
+} from 'lucide-react';
+import { apiRequest, formatDateTime, setAdminToken } from '../api.js';
+
+export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }) {
+  const [email, setEmail] = useState('mmetrgda@gmail.com');
+  const [otp, setOtp] = useState('');
+  const [step, setStep] = useState('email'); // 'email' | 'otp'
+  const [demoOtp, setDemoOtp] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const [tab, setTab] = useState('seasons'); // 'seasons' | 'participants' | 'gallery' | 'messages'
+  const [overview, setOverview] = useState(null);
+  const [gallery, setGallery] = useState([]);
+  const [notice, setNotice] = useState(null);
+
+  // Season editor / creator
+  const [editingSeasonId, setEditingSeasonId] = useState(null);
+  const [seasonForm, setSeasonForm] = useState({
+    season_number: '',
+    title: '',
+    subtitle: '',
+    status: 'upcoming',
+    event_date: '',
+    venue: '',
+    description: '',
+    registration_fee: 399,
+    reg_start: '',
+    reg_end: '',
+    vote_start: '',
+    vote_end: '',
+    is_current: true,
+  });
+
+  // Participant filter
+  const [partSeasonFilter, setPartSeasonFilter] = useState('all');
+  const [partSearch, setPartSearch] = useState('');
+
+  // Gallery upload form
+  const [galForm, setGalForm] = useState({ season_id: '', title: '', caption: '', tag: 'Ceremony' });
+  const [galFile, setGalFile] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  // Auditorium seats admin state
+  const [seatSeasonId, setSeatSeasonId] = useState(meta?.currentSeason?.id || '');
+  const [adminSeats, setAdminSeats] = useState(null);
+  const [sectionPrices, setSectionPrices] = useState({});
+  const [uniformSeatPrice, setUniformSeatPrice] = useState('199');
+
+  const loadAdminSeats = async (targetSeasonId) => {
+    const sid = targetSeasonId || seatSeasonId || meta?.currentSeason?.id;
+    if (!sid || !admin) return;
+    try {
+      const data = await apiRequest(`/api/admin/seasons/${sid}/seats`, { auth: 'admin' });
+      setAdminSeats(data);
+      const map = {};
+      for (const sec of data.sections || []) map[sec.code] = sec.price;
+      setSectionPrices(map);
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadAdminData = async () => {
+    if (!admin) return;
+    try {
+      const [ov, gal] = await Promise.all([
+        apiRequest('/api/admin/overview', { auth: 'admin' }),
+        apiRequest('/api/gallery'),
+      ]);
+      setOverview(ov);
+      setGallery(gal.images || []);
+      const defaultSid = ov.seasons?.find((s) => s.is_current)?.id || ov.seasons?.[0]?.id;
+      if (!editingSeasonId && ov.seasons?.length) {
+        selectSeasonToEdit(ov.seasons.find((s) => s.is_current) || ov.seasons[0]);
+      }
+      if (!seatSeasonId && defaultSid) {
+        setSeatSeasonId(defaultSid);
+        loadAdminSeats(defaultSid);
+      } else if (seatSeasonId) {
+        loadAdminSeats(seatSeasonId);
+      }
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  useEffect(() => {
+    if (admin) {
+      loadAdminData();
+    }
+  }, [admin?.email]);
+
+  const selectSeasonToEdit = (s) => {
+    setEditingSeasonId(s.id);
+    setSeasonForm({
+      season_number: s.season_number,
+      title: s.title,
+      subtitle: s.subtitle || '',
+      status: s.status,
+      event_date: s.event_date,
+      venue: s.venue,
+      description: s.description || '',
+      registration_fee: s.registration_fee,
+      reg_start: s.reg_start?.slice(0, 16) || '',
+      reg_end: s.reg_end?.slice(0, 16) || '',
+      vote_start: s.vote_start?.slice(0, 16) || '',
+      vote_end: s.vote_end?.slice(0, 16) || '',
+      is_current: Boolean(s.is_current),
+    });
+  };
+
+  const startNewSeason = () => {
+    const maxNum = Math.max(0, ...(overview?.seasons || []).map((s) => s.season_number));
+    setEditingSeasonId('new');
+    setSeasonForm({
+      season_number: maxNum + 1,
+      title: `Rayagada Talented Awards — Season ${maxNum + 1}`,
+      subtitle: 'Grand Annual Edition',
+      status: 'upcoming',
+      event_date: '2027-12-06',
+      venue: 'Rayagada Grand Cultural Stage, Rayagada, Odisha',
+      description: '',
+      registration_fee: 499,
+      reg_start: '2027-10-15T00:00',
+      reg_end: '2027-11-30T23:59',
+      vote_start: '2027-10-15T00:00',
+      vote_end: '2027-11-30T23:59',
+      is_current: true,
+    });
+  };
+
+  const handleRequestOtp = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      setAuthBusy(true);
+      const data = await apiRequest('/api/admin/request-otp', {
+        method: 'POST',
+        body: { email },
+      });
+      setDemoOtp(data.demo_otp || '');
+      setStep('otp');
+    } catch (err) {
+      setAuthError(err.message);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      setAuthBusy(true);
+      const data = await apiRequest('/api/admin/verify-otp', {
+        method: 'POST',
+        body: { email, otp },
+      });
+      setAdminToken(data.token);
+      await onRefreshAdmin();
+    } catch (err) {
+      setAuthError(err.message);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await apiRequest('/api/admin/logout', { method: 'POST', auth: 'admin' }).catch(() => {});
+    setAdminToken('');
+    await onRefreshAdmin();
+  };
+
+  const handleSaveSeason = async (e) => {
+    e.preventDefault();
+    setNotice(null);
+    try {
+      setSaving(true);
+      if (editingSeasonId === 'new') {
+        const res = await apiRequest('/api/admin/seasons', {
+          method: 'POST',
+          auth: 'admin',
+          body: seasonForm,
+        });
+        setNotice({ type: 'success', text: res.message });
+        setEditingSeasonId(res.season.id);
+      } else {
+        const res = await apiRequest(`/api/admin/seasons/${editingSeasonId}`, {
+          method: 'PUT',
+          auth: 'admin',
+          body: seasonForm,
+        });
+        setNotice({ type: 'success', text: res.message });
+      }
+      await Promise.all([loadAdminData(), onRefreshMeta()]);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleFinalizeWinners = async (seasonId) => {
+    setNotice(null);
+    try {
+      setSaving(true);
+      const res = await apiRequest(`/api/admin/seasons/${seasonId}/finalize-winners`, {
+        method: 'POST',
+        auth: 'admin',
+      });
+      setNotice({ type: 'success', text: res.message });
+      await Promise.all([loadAdminData(), onRefreshMeta()]);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleParticipantStatus = async (id, approval_status) => {
+    try {
+      await apiRequest(`/api/admin/participants/${id}/status`, {
+        method: 'PATCH',
+        auth: 'admin',
+        body: { approval_status },
+      });
+      await Promise.all([loadAdminData(), onRefreshMeta()]);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleUploadGallery = async (e) => {
+    e.preventDefault();
+    setNotice(null);
+    if (!galFile) return setNotice({ type: 'error', text: 'Select an image file first.' });
+    try {
+      setSaving(true);
+      const fd = new FormData();
+      if (galForm.season_id) fd.append('season_id', galForm.season_id);
+      fd.append('title', galForm.title);
+      fd.append('caption', galForm.caption);
+      fd.append('tag', galForm.tag);
+      fd.append('gallery_image', galFile);
+      const res = await apiRequest('/api/admin/gallery', {
+        method: 'POST',
+        auth: 'admin',
+        body: fd,
+        isFormData: true,
+      });
+      setNotice({ type: 'success', text: res.message });
+      setGalForm({ season_id: '', title: '', caption: '', tag: 'Ceremony' });
+      setGalFile(null);
+      await loadAdminData();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteGallery = async (id) => {
+    try {
+      await apiRequest(`/api/admin/gallery/${id}`, { method: 'DELETE', auth: 'admin' });
+      await loadAdminData();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  if (!admin) {
+    return (
+      <section className="section">
+        <div className="container" style={{ maxWidth: 480 }}>
+          <div className="card">
+            <span className="badge badge-gold" style={{ marginBottom: 10 }}>
+              <ShieldCheck size={13} /> Admin Email OTP Login Only
+            </span>
+            <h1 className="section-title" style={{ fontSize: '1.65rem', marginBottom: 6 }}>
+              Administrator Access
+            </h1>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 18 }}>
+              Participants do not need any login. Only the authorized site administrator signs in using their official email ID and a one-time OTP.
+            </p>
+
+            {authError && (
+              <div className="alert alert-error">
+                <AlertCircle size={17} />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            {demoOtp && (
+              <div className="alert alert-info">
+                <Mail size={17} />
+                <span>
+                  Test Mode Email OTP: <strong style={{ fontSize: '1.08rem', letterSpacing: '0.1em' }}>{demoOtp}</strong>
+                </span>
+              </div>
+            )}
+
+            {step === 'email' ? (
+              <form onSubmit={handleRequestOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="form-field">
+                  <label className="form-label">Administrator Email ID *</label>
+                  <input
+                    type="email"
+                    className="input"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="mmetrgda@gmail.com"
+                  />
+                  <span className="help-text">Authorized trust email: mmetrgda@gmail.com</span>
+                </div>
+                <button type="submit" className="btn btn-gold" disabled={authBusy}>
+                  <Mail size={16} />
+                  {authBusy ? 'Sending OTP...' : 'Send Email OTP'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="form-field">
+                  <label className="form-label">Enter 6-Digit Email OTP *</label>
+                  <input
+                    className="input"
+                    required
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    placeholder="6-digit OTP"
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button type="submit" className="btn btn-gold" style={{ flex: 1 }} disabled={authBusy}>
+                    {authBusy ? 'Verifying...' : 'Verify & Open Admin Console'}
+                  </button>
+                  <button type="button" className="btn btn-outline" onClick={() => setStep('email')}>
+                    Back
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const filteredParticipants = (overview?.participants || []).filter((p) => {
+    if (partSeasonFilter !== 'all' && String(p.season_id) !== String(partSeasonFilter)) return false;
+    const q = partSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.full_name.toLowerCase().includes(q) ||
+      p.category_name.toLowerCase().includes(q) ||
+      p.registration_code.toLowerCase().includes(q) ||
+      p.email.toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <section className="section">
+      <div className="container">
+        <div className="section-header">
+          <div>
+            <span className="badge badge-green" style={{ marginBottom: 8 }}>
+              <ShieldCheck size={13} /> Logged in: {admin.email}
+            </span>
+            <h1 className="section-title">MMET Admin Management Console</h1>
+            <p className="section-sub">
+              Manage annual seasons, set registration fees &amp; time periods, review participants, finalize category winners by highest votes, and update the event gallery.
+            </p>
+          </div>
+          <button className="btn btn-outline btn-sm" onClick={handleLogout}>
+            <LogOut size={15} /> Sign Out Admin
+          </button>
+        </div>
+
+        {/* Summary Stats */}
+        {overview && (
+          <div className="grid-4" style={{ marginBottom: 22 }}>
+            <div className="stat-tile">
+              <div className="stat-value">{overview.seasons.length}</div>
+              <div className="stat-label">Total Seasons</div>
+            </div>
+            <div className="stat-tile">
+              <div className="stat-value">{overview.participants.length}</div>
+              <div className="stat-label">Registered Entries</div>
+            </div>
+            <div className="stat-tile">
+              <div className="stat-value">{overview.voters_count}</div>
+              <div className="stat-label">Phone-Verified Voters</div>
+            </div>
+            <div className="stat-tile">
+              <div className="stat-value">{gallery.length}</div>
+              <div className="stat-label">Gallery Photos</div>
+            </div>
+          </div>
+        )}
+
+        {notice && (
+          <div className={`alert ${notice.type === 'success' ? 'alert-success' : 'alert-error'}`}>
+            {notice.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+            <span>{notice.text}</span>
+          </div>
+        )}
+
+        {/* Admin Tabs */}
+        <div className="tabs">
+          <button className={`tab-btn ${tab === 'seasons' ? 'active' : ''}`} onClick={() => setTab('seasons')}>
+            <Calendar size={15} /> Seasons, Fees &amp; Winners
+          </button>
+          <button className={`tab-btn ${tab === 'participants' ? 'active' : ''}`} onClick={() => setTab('participants')}>
+            <Users size={15} /> Participants ({overview?.participants?.length || 0})
+          </button>
+          <button
+            className={`tab-btn ${tab === 'seats' ? 'active' : ''}`}
+            onClick={() => {
+              setTab('seats');
+              loadAdminSeats(seatSeasonId);
+            }}
+          >
+            <Armchair size={15} /> Auditorium Seats ({adminSeats?.bookings?.length || 0})
+          </button>
+          <button className={`tab-btn ${tab === 'gallery' ? 'active' : ''}`} onClick={() => setTab('gallery')}>
+            <ImageIcon size={15} /> Gallery Manager ({gallery.length})
+          </button>
+          <button className={`tab-btn ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}>
+            <MessageSquare size={15} /> Contact Inquiries ({overview?.messages?.length || 0})
+          </button>
+        </div>
+
+        {/* TAB 1: SEASONS & WINNERS */}
+        {tab === 'seasons' && overview && (
+          <div className="grid-2" style={{ alignItems: 'start' }}>
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <h2 style={{ margin: 0, fontSize: '1.2rem' }}>All Seasons</h2>
+                <button className="btn btn-gold btn-sm" onClick={startNewSeason}>
+                  <Plus size={15} /> New Season
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {overview.seasons.map((s) => (
+                  <div
+                    key={s.id}
+                    className="card-soft"
+                    style={{
+                      borderColor: editingSeasonId === s.id ? 'var(--gold)' : 'var(--border-soft)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                      <strong>Season {s.season_number}: {s.title}</strong>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {s.is_current ? <span className="badge badge-gold">Current</span> : null}
+                        <span className={`badge ${s.status === 'completed' ? 'badge-green' : 'badge-crimson'}`}>
+                          {s.status}
+                        </span>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>
+                      Event: {s.event_date} · Fee: <strong>₹{s.registration_fee}</strong> · Reg: {s.registration_window_state} · Vote: {s.voting_window_state}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button className="btn btn-outline btn-sm" onClick={() => selectSeasonToEdit(s)}>
+                        Edit Details &amp; Windows
+                      </button>
+                      {s.status !== 'completed' && (
+                        <button
+                          className="btn btn-crimson btn-sm"
+                          disabled={saving}
+                          onClick={() => handleFinalizeWinners(s.id)}
+                        >
+                          <Trophy size={13} /> Finalize Winners by Highest Votes
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Season Editor Form */}
+            <form onSubmit={handleSaveSeason} className="card">
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>
+                {editingSeasonId === 'new' ? 'Create New Season' : `Edit Season ${seasonForm.season_number}`}
+              </h2>
+              <div className="form-grid">
+                <div className="form-field">
+                  <label className="form-label">Season Number *</label>
+                  <input
+                    type="number"
+                    className="input"
+                    required
+                    disabled={editingSeasonId !== 'new'}
+                    value={seasonForm.season_number}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, season_number: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Status</label>
+                  <select
+                    className="select"
+                    value={seasonForm.status}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, status: e.target.value })}
+                  >
+                    <option value="upcoming">upcoming</option>
+                    <option value="active">active</option>
+                    <option value="completed">completed</option>
+                  </select>
+                </div>
+                <div className="form-field full">
+                  <label className="form-label">Show / Season Title *</label>
+                  <input
+                    className="input"
+                    required
+                    value={seasonForm.title}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, title: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <label className="form-label">Subtitle</label>
+                  <input
+                    className="input"
+                    value={seasonForm.subtitle}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, subtitle: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Event Date *</label>
+                  <input
+                    type="date"
+                    className="input"
+                    required
+                    value={seasonForm.event_date}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, event_date: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Fixed Registration Fee (₹) *</label>
+                  <input
+                    type="number"
+                    className="input"
+                    required
+                    min="0"
+                    value={seasonForm.registration_fee}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, registration_fee: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <label className="form-label">Venue *</label>
+                  <input
+                    className="input"
+                    required
+                    value={seasonForm.venue}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, venue: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Registration Start *</label>
+                  <input
+                    type="datetime-local"
+                    className="input"
+                    required
+                    value={seasonForm.reg_start}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, reg_start: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Registration End *</label>
+                  <input
+                    type="datetime-local"
+                    className="input"
+                    required
+                    value={seasonForm.reg_end}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, reg_end: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Voting Start *</label>
+                  <input
+                    type="datetime-local"
+                    className="input"
+                    required
+                    value={seasonForm.vote_start}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, vote_start: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Voting End *</label>
+                  <input
+                    type="datetime-local"
+                    className="input"
+                    required
+                    value={seasonForm.vote_end}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, vote_end: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <label className="form-label">Event Description</label>
+                  <textarea
+                    className="textarea"
+                    value={seasonForm.description}
+                    onChange={(e) => setSeasonForm({ ...seasonForm, description: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={seasonForm.is_current}
+                      onChange={(e) => setSeasonForm({ ...seasonForm, is_current: e.target.checked })}
+                    />
+                    <span>Set as Current Featured Season on Website</span>
+                  </label>
+                </div>
+                <div className="form-field full">
+                  <button type="submit" className="btn btn-gold" disabled={saving}>
+                    <Save size={16} />
+                    {saving ? 'Saving...' : editingSeasonId === 'new' ? 'Create Season' : 'Save Season Changes'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* TAB 2: PARTICIPANTS */}
+        {tab === 'participants' && overview && (
+          <div className="card">
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 220 }}
+                placeholder="Search participant, category, email, or code..."
+                value={partSearch}
+                onChange={(e) => setPartSearch(e.target.value)}
+              />
+              <select
+                className="select"
+                style={{ width: 220 }}
+                value={partSeasonFilter}
+                onChange={(e) => setPartSeasonFilter(e.target.value)}
+              >
+                <option value="all">All Seasons</option>
+                {overview.seasons.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    Season {s.season_number}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Photo &amp; Code</th>
+                    <th>Participant &amp; Contact</th>
+                    <th>Season &amp; Category</th>
+                    <th>Work / Performance</th>
+                    <th>Fee &amp; Votes</th>
+                    <th>Approval</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredParticipants.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {p.passport_photo_path ? (
+                            <img src={p.passport_photo_path} alt={p.full_name} className="avatar" style={{ width: 48, height: 54 }} />
+                          ) : (
+                            <div className="avatar-placeholder" style={{ width: 48, height: 54, fontSize: '0.95rem' }}>
+                              {p.full_name[0]}
+                            </div>
+                          )}
+                          <code style={{ fontSize: '0.74rem' }}>{p.registration_code}</code>
+                        </div>
+                      </td>
+                      <td>
+                        <strong>{p.full_name}</strong>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{p.email}</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>WA: {p.whatsapp}</div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)', maxWidth: 220 }}>{p.full_address}</div>
+                      </td>
+                      <td>
+                        <div>Season {p.season_number}</div>
+                        <div style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>{p.category_name}</div>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {p.work_link && (
+                            <a href={p.work_link} target="_blank" rel="noreferrer" style={{ fontSize: '0.82rem' }}>
+                              <ExternalLink size={12} style={{ display: 'inline' }} /> Work Link
+                            </a>
+                          )}
+                          {p.work_file_path && (
+                            <a href={p.work_file_path} target="_blank" rel="noreferrer" style={{ fontSize: '0.82rem' }}>
+                              Uploaded File
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`badge ${p.payment_status === 'paid' ? 'badge-green' : 'badge-crimson'}`}>
+                          {p.payment_status} · ₹{p.payment_amount}
+                        </span>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: 4 }}>
+                          {p.payment_txn_id || 'Unpaid'}
+                        </div>
+                        <div style={{ fontWeight: 700, color: 'var(--gold-bright)', marginTop: 4 }}>
+                          {p.vote_count} Votes
+                        </div>
+                      </td>
+                      <td>
+                        <select
+                          className="select"
+                          style={{ padding: '6px 8px', fontSize: '0.82rem', minWidth: 115 }}
+                          value={p.approval_status}
+                          onChange={(e) => handleParticipantStatus(p.id, e.target.value)}
+                        >
+                          <option value="approved">approved</option>
+                          <option value="pending">pending</option>
+                          <option value="rejected">rejected</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: GALLERY MANAGER */}
+        {tab === 'gallery' && (
+          <div className="grid-2" style={{ alignItems: 'start' }}>
+            <form onSubmit={handleUploadGallery} className="card">
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Upload Event Image to Gallery</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="form-field">
+                  <label className="form-label">Season</label>
+                  <select
+                    className="select"
+                    value={galForm.season_id}
+                    onChange={(e) => setGalForm({ ...galForm, season_id: e.target.value })}
+                  >
+                    <option value="">General / All Seasons</option>
+                    {(meta?.seasons || []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        Season {s.season_number}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Photo Title *</label>
+                  <input
+                    className="input"
+                    required
+                    value={galForm.title}
+                    onChange={(e) => setGalForm({ ...galForm, title: e.target.value })}
+                    placeholder="e.g. Season 2 Best Singer Trophy Presentation"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Category Tag</label>
+                  <input
+                    className="input"
+                    value={galForm.tag}
+                    onChange={(e) => setGalForm({ ...galForm, tag: e.target.value })}
+                    placeholder="Ceremony / Stage / Folk / Red Carpet"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Caption</label>
+                  <textarea
+                    className="textarea"
+                    value={galForm.caption}
+                    onChange={(e) => setGalForm({ ...galForm, caption: e.target.value })}
+                    placeholder="Short description of the moment..."
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Image File *</label>
+                  <input
+                    type="file"
+                    className="input"
+                    required
+                    accept="image/*"
+                    onChange={(e) => setGalFile(e.target.files?.[0] || null)}
+                  />
+                </div>
+                <button type="submit" className="btn btn-gold" disabled={saving}>
+                  <Plus size={16} />
+                  {saving ? 'Uploading...' : 'Add to Gallery'}
+                </button>
+              </div>
+            </form>
+
+            <div className="card">
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Current Gallery Items</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {gallery.map((g) => (
+                  <div key={g.id} className="card-soft" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                    <img
+                      src={g.image_path}
+                      alt={g.title}
+                      style={{ width: 76, height: 56, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{g.title}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {g.season_number ? `Season ${g.season_number}` : 'General'} · {g.tag}
+                      </div>
+                    </div>
+                    <button
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleDeleteGallery(g.id)}
+                      title="Delete photo"
+                    >
+                      <Trash2 size={14} color="#fda4af" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: CONTACT MESSAGES */}
+        {tab === 'messages' && overview && (
+          <div className="card">
+            <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Contact Us Submissions</h2>
+            {!overview.messages.length ? (
+              <p style={{ color: 'var(--text-muted)' }}>No contact inquiries submitted yet.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Sender</th>
+                      <th>Subject &amp; Message</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overview.messages.map((m) => (
+                      <tr key={m.id}>
+                        <td>
+                          <strong>{m.name}</strong>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{m.email}</div>
+                          {m.phone && <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{m.phone}</div>}
+                        </td>
+                        <td>
+                          {m.subject && <div style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>{m.subject}</div>}
+                          <div style={{ fontSize: '0.88rem' }}>{m.message}</div>
+                        </td>
+                        <td style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                          {formatDateTime(m.created_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: AUDITORIUM SEATS */}
+        {tab === 'seats' && overview && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 14 }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Auditorium Seat Pricing &amp; Availability</h2>
+                  <p style={{ margin: '4px 0 0', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                    Set fixed seat booking amounts per section (or uniformly across all sections) and toggle section availability.
+                  </p>
+                </div>
+                <select
+                  className="select"
+                  style={{ width: 240 }}
+                  value={seatSeasonId}
+                  onChange={(e) => {
+                    setSeatSeasonId(e.target.value);
+                    loadAdminSeats(e.target.value);
+                  }}
+                >
+                  {overview.seasons.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Season {s.season_number} — {s.status}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="card-soft" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+                <strong style={{ color: 'var(--gold-bright)' }}>Set Same Fixed Seat Amount for All Sections (₹):</strong>
+                <input
+                  type="number"
+                  min="0"
+                  className="input"
+                  style={{ width: 130 }}
+                  value={uniformSeatPrice}
+                  onChange={(e) => setUniformSeatPrice(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={async () => {
+                    try {
+                      const res = await apiRequest('/api/admin/seats/section-price', {
+                        method: 'PATCH',
+                        auth: 'admin',
+                        body: { season_id: seatSeasonId, price: Number(uniformSeatPrice), apply_all: true },
+                      });
+                      setNotice({ type: 'success', text: res.message });
+                      await loadAdminSeats(seatSeasonId);
+                    } catch (err) {
+                      setNotice({ type: 'error', text: err.message });
+                    }
+                  }}
+                >
+                  Apply ₹{uniformSeatPrice} to All
+                </button>
+              </div>
+
+              {adminSeats && (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Auditorium Section</th>
+                        <th>Available / Total</th>
+                        <th>Seat Amount (₹)</th>
+                        <th>Toggle Section Availability</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminSeats.sections.map((sec) => {
+                        const secSeats = adminSeats.seats.filter((x) => x.section_code === sec.code);
+                        const avail = secSeats.filter((x) => x.status === 'available').length;
+                        return (
+                          <tr key={sec.code}>
+                            <td>
+                              <strong>{sec.label}</strong>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>{sec.code}</div>
+                            </td>
+                            <td>
+                              <span className={`badge ${avail > 0 ? 'badge-green' : 'badge-crimson'}`}>
+                                {avail} / {secSeats.length} Available
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  className="input"
+                                  style={{ width: 92, padding: '6px 8px' }}
+                                  value={sectionPrices[sec.code] ?? sec.price}
+                                  onChange={(e) =>
+                                    setSectionPrices({ ...sectionPrices, [sec.code]: e.target.value })
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  onClick={async () => {
+                                    try {
+                                      const res = await apiRequest('/api/admin/seats/section-price', {
+                                        method: 'PATCH',
+                                        auth: 'admin',
+                                        body: {
+                                          season_id: seatSeasonId,
+                                          code: sec.code,
+                                          price: Number(sectionPrices[sec.code] ?? sec.price),
+                                        },
+                                      });
+                                      setNotice({ type: 'success', text: res.message });
+                                      await loadAdminSeats(seatSeasonId);
+                                    } catch (err) {
+                                      setNotice({ type: 'error', text: err.message });
+                                    }
+                                  }}
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  onClick={async () => {
+                                    await apiRequest('/api/admin/seats/toggle', {
+                                      method: 'PATCH',
+                                      auth: 'admin',
+                                      body: { season_id: seatSeasonId, section_code: sec.code, status: 'available' },
+                                    });
+                                    await loadAdminSeats(seatSeasonId);
+                                  }}
+                                >
+                                  Open All
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-crimson btn-sm"
+                                  onClick={async () => {
+                                    await apiRequest('/api/admin/seats/toggle', {
+                                      method: 'PATCH',
+                                      auth: 'admin',
+                                      body: { season_id: seatSeasonId, section_code: sec.code, status: 'booked' },
+                                    });
+                                    await loadAdminSeats(seatSeasonId);
+                                  }}
+                                >
+                                  Mark Booked
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>
+                Seat Bookings ({adminSeats?.bookings?.length || 0})
+              </h2>
+              {!adminSeats?.bookings?.length ? (
+                <p style={{ color: 'var(--text-muted)' }}>No auditorium seat bookings recorded yet.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Booking Code</th>
+                        <th>Name &amp; WhatsApp</th>
+                        <th>Seats Booked</th>
+                        <th>Paid</th>
+                        <th>Status / Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminSeats.bookings.map((b) => (
+                        <tr key={b.id}>
+                          <td><code>{b.booking_code}</code></td>
+                          <td>
+                            <strong>{b.booker_name}</strong>
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>WA: {b.whatsapp}</div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                              {b.seats.map((s) => (
+                                <span key={s.seat_code} className="badge badge-gold" style={{ fontSize: '0.68rem' }}>
+                                  {s.section_label} {s.row_label}-{s.seat_number}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td>
+                            <strong>₹{b.total_amount}</strong>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>{b.payment_txn_id}</div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                              <span className={`badge ${b.payment_status === 'paid' ? 'badge-green' : 'badge-crimson'}`}>
+                                {b.payment_status}
+                              </span>
+                              {b.payment_status === 'paid' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  onClick={async () => {
+                                    const res = await apiRequest(`/api/admin/seat-bookings/${b.id}/cancel`, {
+                                      method: 'POST',
+                                      auth: 'admin',
+                                    });
+                                    setNotice({ type: 'success', text: res.message });
+                                    await loadAdminSeats(seatSeasonId);
+                                  }}
+                                >
+                                  Cancel &amp; Free Seats
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

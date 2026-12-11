@@ -1,0 +1,835 @@
+// Offline in-app demo data store used only when running inside the Standalone Demo APK
+// (origin http://app.rayagadaawards.local) so every feature works 100% offline.
+
+const STORAGE_KEY = 'rta_standalone_demo_v1';
+
+const CATEGORIES_SPEC = [
+  ['Best Actor', 'Acting & Cinema'],
+  ['Best Actress', 'Acting & Cinema'],
+  ['Best Male Singer', 'Music & Singing'],
+  ['Best Female Singer', 'Music & Singing'],
+  ['Best Male Dancer', 'Dance & Choreography'],
+  ['Best Female Dancer', 'Dance & Choreography'],
+  ['Best Supporting Actor', 'Acting & Cinema'],
+  ['Best Supporting Actress', 'Acting & Cinema'],
+  ['Best Director', 'Direction & Production'],
+  ['Best Producer', 'Direction & Production'],
+  ['Best Lyricist', 'Music & Singing'],
+  ['Best Music Director', 'Music & Singing'],
+  ['Best Comedian', 'Acting & Cinema'],
+  ['Best Villain', 'Acting & Cinema'],
+  ['Best D.O.P. (Director of Photography)', 'Direction & Production'],
+  ['Best Editor', 'Direction & Production'],
+  ['Best Sound Engineer', 'Direction & Production'],
+  ['Best Music Video', 'Direction & Production'],
+  ['Best Short Film', 'Direction & Production'],
+  ['Best Male Folk Artist', 'Folk & Traditional Arts'],
+  ['Best Female Folk Artist', 'Folk & Traditional Arts'],
+  ['Best Rhythm Artist (Musician)', 'Music & Singing'],
+  ['Best Choreographer', 'Dance & Choreography'],
+  ['Best Rapper', 'Music & Singing'],
+  ['Best Anchor / Host', 'Stage & Hosting'],
+  ['Best Poster Editor', 'Digital & Visual Arts'],
+  ['Best Makeup Artist', 'Stage & Hosting'],
+  ['Best Model', 'Modeling & Fashion'],
+  ['Best Debut Artist', 'Acting & Cinema'],
+  ['Best Junior Singer (Girl)', 'Junior Talent'],
+  ['Best Junior Singer (Boy)', 'Junior Talent'],
+  ['Best Junior Dancer (Girl)', 'Junior Talent'],
+  ['Best Junior Dancer (Boy)', 'Junior Talent'],
+  ['Best Junior Actor', 'Junior Talent'],
+  ['Best Junior Actress', 'Junior Talent'],
+  ['Best Model (Girl)', 'Modeling & Fashion'],
+  ['Best Model (Boy)', 'Modeling & Fashion'],
+  ['Best Junior Rhythm Artist', 'Junior Talent'],
+  ['Best Social Media Influencer', 'Creators & Digital Media'],
+  ['Best YouTuber', 'Creators & Digital Media'],
+  ['Best Digital Art', 'Digital & Visual Arts'],
+  ['Best Painter (Artist)', 'Digital & Visual Arts'],
+];
+
+const AUDITORIUM_SPEC = [
+  { code: 'BALCONY_YOUTH_L', label: 'Balcony · Youth (Left)', price: 149, rows: [['A', 1, 22, 'available'], ['B', 1, 22, 'available']] },
+  { code: 'BALCONY_YOUTH_R', label: 'Balcony · Youth (Right)', price: 149, rows: [['C', 1, 22, 'booked'], ['D', 1, 23, 'booked']] },
+  { code: 'ARTISTS_SPECIAL', label: 'Artists (₹1 Special)', price: 1, rows: [['E', 1, 22, 'booked'], ['F', 1, 24, 'booked']] },
+  { code: 'TOP_ARENA', label: 'Top Arena', price: 249, rows: [['A', 1, 25, 'available'], ['B', 1, 23, 'available'], ['C', 1, 22, 'available'], ['D', 1, 23, 'booked'], ['E', 1, 22, 'booked'], ['F', 1, 23, 'booked'], ['G', 1, 14, 'booked']] },
+  { code: 'MID_ARENA', label: 'Mid Arena', price: 299, rows: [['H', 1, 23, 'booked'], ['I', 1, 22, 'booked'], ['J', 1, 23, 'booked'], ['K', 1, 22, 'booked'], ['L', 1, 23, 'booked'], ['M', 1, 22, 'booked']] },
+  { code: 'SIDE_MEDIA_L', label: 'Left Side (Front Row) Media', price: 399, rows: [['N', 1, 4, 'booked'], ['O', 1, 4, 'booked'], ['P', 1, 4, 'booked'], ['Q', 1, 4, 'booked'], ['R', 1, 4, 'booked']] },
+  { code: 'SIDE_MEDIA_R', label: 'Right Side (Front Row) Media', price: 399, rows: [['N', 20, 23, 'booked'], ['O', 19, 22, 'booked'], ['P', 20, 23, 'booked'], ['Q', 19, 22, 'booked'], ['R', 20, 23, 'booked']] },
+  { code: 'FRONT_PHOTOGRAPHY', label: 'Front Row (Photography)', price: 499, rows: [['N', 5, 18, 'booked']] },
+  { code: 'FRONT_SENIORS', label: 'Front Row (Seniors Artist)', price: 499, rows: [['O', 5, 18, 'booked']] },
+  { code: 'FAMILY_GUESTS', label: 'Family Guests', price: 499, rows: [['P', 5, 18, 'booked']] },
+  { code: 'CELEBRITY_GUESTS', label: 'Celebrity Guests', price: 699, rows: [['Q', 5, 18, 'booked']] },
+  { code: 'VIP_GUESTS', label: 'VIP Guests', price: 999, rows: [['R', 5, 18, 'booked']] },
+  { code: 'SPECIAL_GUESTS', label: 'Special Guests (Sofa & Tables)', price: 1499, rows: [['S', 1, 6, 'booked'], ['T', 1, 6, 'booked'], ['U', 1, 6, 'booked']] },
+];
+
+const SEASON3_MEMORIES = [
+  ['Season 3 Pre-Event Preparation Meet', 'Preparation', '/assets/season3/s3-01.jpg'],
+  ['Young Folk Performer Solo Showcase', 'Folk Dance', '/assets/season3/s3-02.jpg'],
+  ['Junior Odissi Solo Performance', 'Classical Dance', '/assets/season3/s3-03.jpg'],
+  ['Classical Odissi Mudra & Rhythm', 'Classical Dance', '/assets/season3/s3-04.jpg'],
+  ['Junior Classical Dance Trio', 'Classical Dance', '/assets/season3/s3-05.jpg'],
+  ['Anchor Hosting Season 3 Celebration', 'Stage & Hosting', '/assets/season3/s3-06.jpg'],
+  ['Founder Santosh Kumar Bacha (Supreet) with Chief Guest', 'Leadership & Guests', '/assets/season3/s3-07.jpg'],
+  ['Grand Stage Felicitation Ceremony', 'Ceremony', '/assets/season3/s3-08.jpg'],
+  ['Honoring Season 3 Talent Awardees', 'Ceremony', '/assets/season3/s3-09.jpg'],
+  ['Trophy & Honor Presentation — Biju Patnaik Auditorium', 'Ceremony', '/assets/season3/s3-10.jpg'],
+  ['Bouquet Welcome with @RayagadaToday Team', 'Team & Guests', '/assets/season3/s3-11.jpg'],
+  ['@RayagadaToday Team Members on Stage', 'Team & Guests', '/assets/season3/s3-12.jpg'],
+  ['Dignitaries & Team Front-Row Portrait', 'Leadership & Guests', '/assets/season3/s3-13.jpg'],
+  ['Junior Traditional Folk Group Dance', 'Folk Dance', '/assets/season3/s3-14.jpg'],
+  ['Sambalpuri Folk Dance Troupe', 'Folk Dance', '/assets/season3/s3-15.jpg'],
+  ['Junior Folk Dance Spotlight', 'Folk Dance', '/assets/season3/s3-16.jpg'],
+  ['Six-Dancer Folk Choreography Ensemble', 'Folk Dance', '/assets/season3/s3-17.jpg'],
+  ['Live Vocal & Cultural Ensemble', 'Music & Folk', '/assets/season3/s3-18.jpg'],
+  ['Season 3 Grand Finale Group Moment', 'Grand Finale', '/assets/season3/s3-19.jpg'],
+  ['Biju Patnaik Auditorium — Season 3 Venue', 'Venue', '/assets/season3/s3-20.jpg'],
+];
+
+function createInitialState() {
+  const categories = CATEGORIES_SPEC.map(([name, group_name], idx) => ({
+    id: idx + 1,
+    name,
+    group_name,
+    sort_order: idx + 1,
+  }));
+
+  const seasons = [
+    {
+      id: 1,
+      season_number: 1,
+      title: 'Rayagada Talented Awards — Season 1',
+      subtitle: 'The Inaugural Celebration of Regional Art & Talent',
+      status: 'completed',
+      event_date: '2024-12-08',
+      venue: 'Town Hall Auditorium, Rayagada, Odisha',
+      description: 'Inaugural edition celebrating cinema, folk music, and creative talent across Rayagada.',
+      registration_fee: 250,
+      reg_start: '2024-10-15T00:00',
+      reg_end: '2024-11-30T23:59',
+      vote_start: '2024-10-15T00:00',
+      vote_end: '2024-11-30T23:59',
+      results_published: 1,
+      is_current: 0,
+    },
+    {
+      id: 2,
+      season_number: 2,
+      title: 'Rayagada Talented Awards — Season 2',
+      subtitle: 'Celebrating Culture, Creators & Tribal Heritage',
+      status: 'completed',
+      event_date: '2025-12-07',
+      venue: 'Maa Majhighariani Cultural Ground, Rayagada, Odisha',
+      description: 'Season 2 spotlighted 42 categories and Kapadagunda & Idtal tribal heritage.',
+      registration_fee: 300,
+      reg_start: '2025-10-15T00:00',
+      reg_end: '2025-11-30T23:59',
+      vote_start: '2025-10-15T00:00',
+      vote_end: '2025-11-30T23:59',
+      results_published: 1,
+      is_current: 0,
+    },
+    {
+      id: 3,
+      season_number: 3,
+      title: 'Rayagada Talented Awards — Season 3',
+      subtitle: 'Grand Annual Edition · Celebrating 42 Talent Categories',
+      status: 'upcoming',
+      event_date: '2026-12-06',
+      venue: 'Biju Patnaik Auditorium, Rayagada, Odisha',
+      description:
+        'Season 3 brings together filmmakers, singers, folk artists, junior prodigies, YouTubers, and influencers across Odisha.',
+      registration_fee: 399,
+      reg_start: '2026-11-01T00:00',
+      reg_end: '2026-12-31T23:59',
+      vote_start: '2026-11-01T00:00',
+      vote_end: '2026-12-31T23:59',
+      results_published: 0,
+      is_current: 1,
+    },
+  ];
+
+  const s1Names = ['Subham Mohanty', 'Priyanka Patnaik', 'Bikash Gouda', 'Sradhanjali Behera', 'Rakesh Sabar', 'Monali Nayak'];
+  const s2Names = ['Aditya Narayan', 'Meera Sabar', 'Chintu Maharana', 'Ipsita Dash', 'Sonali Kadraka', 'Swati Biswal'];
+  const season_winners = [];
+  let winId = 1;
+  categories.forEach((cat, idx) => {
+    season_winners.push({
+      id: winId++,
+      season_id: 1,
+      category_id: cat.id,
+      winner_name: s1Names[idx % s1Names.length],
+      vote_count: 420 + ((idx * 37) % 580),
+    });
+    season_winners.push({
+      id: winId++,
+      season_id: 2,
+      category_id: cat.id,
+      winner_name: s2Names[idx % s2Names.length],
+      vote_count: 610 + ((idx * 53) % 740),
+    });
+  });
+
+  const catIdByName = (n) => categories.find((c) => c.name === n)?.id || 1;
+  const participants = [
+    ['Ritesh Kumar Sabar', 'Best Actor', 'RTA-S3-0101', 'Gautam Nagar, Rayagada', 'https://www.youtube.com/'],
+    ['Debaprasad Mohanty', 'Best Actor', 'RTA-S3-0102', 'New Colony, Rayagada', 'https://www.youtube.com/'],
+    ['Snigdha Rani Patro', 'Best Actress', 'RTA-S3-0103', 'Kasturi Nagar, Rayagada', 'https://www.instagram.com/'],
+    ['Abhijit Majhi', 'Best Male Singer', 'RTA-S3-0104', 'Gunupur Road, Rayagada', 'https://www.youtube.com/'],
+    ['Subhalaxmi Tripathy', 'Best Female Singer', 'RTA-S3-0105', 'JK Pur, Rayagada', 'https://www.youtube.com/'],
+    ['Rayagada Vibes (Sagarika)', 'Best Social Media Influencer', 'RTA-S3-0106', 'Station Road, Rayagada', 'https://www.instagram.com/'],
+    ['Koraput & Rayagada Explorer', 'Best YouTuber', 'RTA-S3-0107', 'Majhighariani Mandir Road, Rayagada', 'https://www.youtube.com/'],
+    ['Lakshman Kadraka', 'Best Male Folk Artist', 'RTA-S3-0108', 'Bissamcuttack, Rayagada', 'https://www.youtube.com/'],
+  ].map((p, idx) => ({
+    id: idx + 1,
+    season_id: 3,
+    category_id: catIdByName(p[1]),
+    registration_code: p[2],
+    full_name: p[0],
+    email: `artist${idx + 1}@example.com`,
+    whatsapp: `+91 98610 1122${idx}`,
+    full_address: `${p[3]}, Odisha 765001`,
+    work_link: p[4],
+    work_file_path: '',
+    passport_photo_path: '',
+    payment_status: 'paid',
+    payment_amount: 399,
+    payment_txn_id: `TXN-RTA-SEED-${1001 + idx}`,
+    payment_method: 'UPI',
+    approval_status: 'approved',
+    created_at: '2026-12-01T10:00:00Z',
+  }));
+
+  const gallery_images = [
+    {
+      id: 1,
+      season_id: 2,
+      title: 'Founder Address — Santosh Kumar Bacha (Supreet)',
+      caption: 'Managing Trustee & Founder addressing artists and dignitaries at Rayagada Talented Awards.',
+      tag: 'Leadership',
+      image_path: '/assets/founder.jpg',
+    },
+    {
+      id: 2,
+      season_id: 1,
+      title: 'Maa Majhighariani Entertainment Trust Official Emblem',
+      caption: 'Official emblem of Maa Majhighariani Entertainment Trust (MMET), Rayagada.',
+      tag: 'Trust Heritage',
+      image_path: '/assets/mmet-logo.jpg',
+    },
+    ...SEASON3_MEMORIES.map(([title, tag, image_path], idx) => ({
+      id: idx + 3,
+      season_id: 3,
+      title,
+      caption: `${title} — Rayagada Talented Awards Season 3.`,
+      tag,
+      image_path,
+    })),
+  ];
+
+  const seat_sections = {};
+  const seats_by_season = {};
+  initSeasonSeats(seat_sections, seats_by_season, 3);
+
+  return {
+    categories,
+    seasons,
+    season_winners,
+    participants,
+    voters: [],
+    votes: [],
+    gallery_images,
+    contact_messages: [],
+    seat_sections,
+    seats_by_season,
+    seat_bookings: [],
+    otps: {},
+    sessions: {},
+    nextId: 1000,
+  };
+}
+
+function initSeasonSeats(seat_sections, seats_by_season, seasonId) {
+  if (seat_sections[seasonId]) return;
+  seat_sections[seasonId] = AUDITORIUM_SPEC.map((s, idx) => ({
+    id: idx + 1,
+    season_id: seasonId,
+    code: s.code,
+    label: s.label,
+    price: s.price,
+    sort_order: idx + 1,
+  }));
+  const list = [];
+  let sort = 1;
+  for (const sec of AUDITORIUM_SPEC) {
+    for (const [row, from, to, status] of sec.rows) {
+      for (let num = from; num <= to; num += 1) {
+        list.push({
+          id: sort,
+          season_id: seasonId,
+          section_code: sec.code,
+          section_label: sec.label,
+          price: sec.price,
+          row_label: row,
+          seat_number: num,
+          seat_code: `${sec.code}-${row}-${num}`,
+          status,
+          booking_id: null,
+          sort_order: sort++,
+        });
+      }
+    }
+  }
+  seats_by_season[seasonId] = list;
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  const init = createInitialState();
+  saveState(init);
+  return init;
+}
+
+function saveState(state) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function getWindowState(startStr, endStr) {
+  const now = Date.now();
+  const s = new Date(startStr).getTime();
+  const e = new Date(endStr).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e)) return 'closed';
+  if (now < s) return 'upcoming';
+  if (now > e) return 'closed';
+  return 'open';
+}
+
+function enrichSeason(s) {
+  const regState = s.status === 'completed' ? 'closed' : getWindowState(s.reg_start, s.reg_end);
+  const voteState =
+    s.status === 'completed' || s.results_published ? 'closed' : getWindowState(s.vote_start, s.vote_end);
+  return {
+    ...s,
+    registration_window_state: regState,
+    voting_window_state: voteState,
+    is_registration_open: regState === 'open',
+    is_voting_open: voteState === 'open',
+  };
+}
+
+function normalizePhone(raw) {
+  const d = String(raw || '').replace(/[^\d+]/g, '');
+  if (!d) return '';
+  if (d.startsWith('+')) return d;
+  if (d.length === 10) return `+91${d}`;
+  if (d.length === 12 && d.startsWith('91')) return `+${d}`;
+  return `+${d}`;
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve) => {
+    if (!file) return resolve('');
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
+export function isStandaloneApkMode() {
+  return typeof window !== 'undefined' && window.location.hostname === 'app.rayagadaawards.local';
+}
+
+export async function handleStandaloneApi(url, { method = 'GET', body, token = '', isFormData = false } = {}) {
+  const state = loadState();
+  const [pathname, queryStr = ''] = url.split('?');
+  const query = new URLSearchParams(queryStr);
+  const fail = (msg) => {
+    throw new Error(msg);
+  };
+
+  let data = body;
+  if (isFormData && body instanceof FormData) {
+    data = {};
+    for (const [k, v] of body.entries()) {
+      if (v instanceof File) {
+        data[k] = await fileToDataUrl(v);
+      } else {
+        data[k] = v;
+      }
+    }
+  }
+
+  // /api/meta
+  if (pathname === '/api/meta' && method === 'GET') {
+    const seasons = [...state.seasons].sort((a, b) => b.season_number - a.season_number).map(enrichSeason);
+    const currentSeason = seasons.find((s) => s.is_current === 1) || seasons[0];
+    const current_participants = currentSeason
+      ? state.participants.filter((p) => p.season_id === currentSeason.id && p.payment_status === 'paid' && p.approval_status === 'approved').length
+      : 0;
+    const current_votes = currentSeason ? state.votes.filter((v) => v.season_id === currentSeason.id).length : 0;
+    return {
+      show_name: 'Rayagada Talented Awards',
+      organizer: 'Maa Majhighariani Entertainment Trust',
+      founder: {
+        name: 'Santosh Kumar Bacha (Supreet)',
+        title: 'Managing Trustee & Founder',
+        role_note: 'Present - Vice President of Zilla Kala Sanskruti Sangha Rayagada',
+        photo: '/assets/founder.jpg',
+      },
+      contact: {
+        phone: '+91 95565 78513',
+        email: 'mmetrgda@gmail.com',
+        address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+      },
+      seasons,
+      currentSeason,
+      categories: state.categories,
+      stats: {
+        total_categories: state.categories.length,
+        total_seasons: seasons.length,
+        current_participants,
+        current_votes,
+      },
+    };
+  }
+
+  // /api/seasons/:id/results
+  let m = pathname.match(/^\/api\/seasons\/(\d+)\/results$/);
+  if (m && method === 'GET') {
+    const seasonId = Number(m[1]);
+    const rawSeason = state.seasons.find((s) => s.id === seasonId);
+    if (!rawSeason) fail('Season not found.');
+    const season = enrichSeason(rawSeason);
+    const results = state.categories.map((cat) => {
+      const official_winner = state.season_winners.find((w) => w.season_id === seasonId && w.category_id === cat.id) || null;
+      const nominees = state.participants
+        .filter((p) => p.season_id === seasonId && p.category_id === cat.id && p.payment_status === 'paid' && p.approval_status === 'approved')
+        .map((p) => ({
+          ...p,
+          vote_count: state.votes.filter((v) => v.participant_id === p.id && v.season_id === seasonId).length,
+        }))
+        .sort((a, b) => b.vote_count - a.vote_count);
+      return {
+        category_id: cat.id,
+        category_name: cat.name,
+        group_name: cat.group_name,
+        official_winner,
+        nominees,
+        leader: nominees[0] || null,
+      };
+    });
+    return { season, results };
+  }
+
+  // /api/registrations
+  if (pathname === '/api/registrations' && method === 'POST') {
+    const sid = Number(data.season_id);
+    const season = state.seasons.find((s) => s.id === sid);
+    if (!season) fail('Selected season not found.');
+    const es = enrichSeason(season);
+    if (!es.is_registration_open) fail('Online registration is currently closed for this season.');
+    const cat = state.categories.find((c) => c.id === Number(data.category_id));
+    if (!cat) fail('Please select a valid talent category.');
+
+    const id = ++state.nextId;
+    const regCode = `RTA-S${season.season_number}-${String(id).slice(-4)}`;
+    const participant = {
+      id,
+      season_id: sid,
+      category_id: cat.id,
+      category_name: cat.name,
+      season_title: season.title,
+      season_number: season.season_number,
+      registration_code: regCode,
+      full_name: String(data.full_name || '').trim(),
+      email: String(data.email || '').trim(),
+      whatsapp: String(data.whatsapp || '').trim(),
+      full_address: String(data.full_address || '').trim(),
+      work_link: String(data.work_link || '').trim(),
+      work_file_path: data.work_file || '',
+      passport_photo_path: data.passport_photo || '',
+      payment_status: 'pending',
+      payment_amount: season.registration_fee,
+      payment_txn_id: '',
+      payment_method: '',
+      approval_status: 'approved',
+      created_at: new Date().toISOString(),
+    };
+    state.participants.push(participant);
+    saveState(state);
+    return { participant, fee_required: season.registration_fee };
+  }
+
+  m = pathname.match(/^\/api\/registrations\/(\d+)\/pay$/);
+  if (m && method === 'POST') {
+    const p = state.participants.find((x) => x.id === Number(m[1]));
+    if (!p) fail('Registration not found.');
+    p.payment_status = 'paid';
+    p.payment_method = data?.payment_method || 'UPI';
+    p.payment_txn_id = `PAY-${Date.now().toString(36).toUpperCase()}`;
+    saveState(state);
+    return { participant: p, message: 'Payment confirmed!' };
+  }
+
+  m = pathname.match(/^\/api\/seasons\/(\d+)\/nominees$/);
+  if (m && method === 'GET') {
+    const sid = Number(m[1]);
+    const nominees = state.participants
+      .filter((p) => p.season_id === sid && p.payment_status === 'paid' && p.approval_status === 'approved')
+      .map((p) => {
+        const cat = state.categories.find((c) => c.id === p.category_id);
+        return {
+          ...p,
+          category_name: cat?.name || '',
+          group_name: cat?.group_name || '',
+          vote_count: state.votes.filter((v) => v.participant_id === p.id && v.season_id === sid).length,
+        };
+      });
+    return { nominees };
+  }
+
+  // Voter OTP & voting
+  if (pathname === '/api/voter/request-otp' && method === 'POST') {
+    const phone = normalizePhone(data.phone);
+    if (!/^\+\d{10,15}$/.test(phone)) fail('Enter a valid 10-digit or +91 phone number.');
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    state.otps[`voter:${phone}`] = code;
+    saveState(state);
+    return { ok: true, phone, demo_otp: code };
+  }
+
+  if (pathname === '/api/voter/verify-otp' && method === 'POST') {
+    const phone = normalizePhone(data.phone);
+    if (state.otps[`voter:${phone}`] !== String(data.otp || '').trim()) fail('Invalid OTP code.');
+    delete state.otps[`voter:${phone}`];
+    let voter = state.voters.find((v) => v.phone === phone);
+    if (!voter) {
+      voter = { id: ++state.nextId, full_name: data.full_name || 'Verified Voter', phone, phone_verified: 1, created_at: new Date().toISOString() };
+      state.voters.push(voter);
+    }
+    const tok = `vtok-${++state.nextId}`;
+    state.sessions[tok] = { role: 'voter', subject_id: voter.id };
+    saveState(state);
+    return { token: tok, voter, message: 'Phone number verified! Your voter profile is active.' };
+  }
+
+  if (pathname === '/api/voter/me' && method === 'GET') {
+    const sess = state.sessions[token];
+    if (!sess || sess.role !== 'voter') return { voter: null, history: [] };
+    const voter = state.voters.find((v) => v.id === sess.subject_id) || null;
+    const history = state.votes
+      .filter((v) => v.voter_id === voter?.id)
+      .map((v) => {
+        const s = state.seasons.find((x) => x.id === v.season_id);
+        const c = state.categories.find((x) => x.id === v.category_id);
+        const p = state.participants.find((x) => x.id === v.participant_id);
+        return {
+          ...v,
+          season_number: s?.season_number,
+          category_name: c?.name,
+          candidate_name: p?.full_name,
+          registration_code: p?.registration_code,
+        };
+      });
+    return { voter, history };
+  }
+
+  if (pathname === '/api/voter/logout' && method === 'POST') {
+    delete state.sessions[token];
+    saveState(state);
+    return { ok: true };
+  }
+
+  if (pathname === '/api/votes' && method === 'POST') {
+    const sess = state.sessions[token];
+    if (!sess || sess.role !== 'voter') fail('Phone-verified voter profile required.');
+    const sid = Number(data.season_id);
+    const season = state.seasons.find((s) => s.id === sid);
+    if (!season || !enrichSeason(season).is_voting_open) fail('Public voting is currently closed for this season.');
+    const p = state.participants.find((x) => x.id === Number(data.participant_id));
+    if (!p) fail('Candidate not found.');
+    const cat = state.categories.find((c) => c.id === p.category_id);
+    const dup = state.votes.find((v) => v.season_id === sid && v.voter_id === sess.subject_id && v.category_id === p.category_id);
+    if (dup) fail(`You have already voted in "${cat?.name}". One vote per category is allowed.`);
+    state.votes.push({ id: ++state.nextId, season_id: sid, voter_id: sess.subject_id, category_id: p.category_id, participant_id: p.id, created_at: new Date().toISOString() });
+    saveState(state);
+    return { ok: true, message: `Vote recorded for ${p.full_name} in ${cat?.name}!` };
+  }
+
+  // Gallery & Contact
+  if (pathname === '/api/gallery' && method === 'GET') {
+    const sid = query.get('season_id') ? Number(query.get('season_id')) : null;
+    const images = state.gallery_images
+      .filter((g) => !sid || g.season_id === sid)
+      .map((g) => {
+        const s = state.seasons.find((x) => x.id === g.season_id);
+        return { ...g, season_number: s?.season_number, season_title: s?.title };
+      })
+      .reverse();
+    return { images };
+  }
+
+  if (pathname === '/api/contact' && method === 'POST') {
+    state.contact_messages.unshift({ id: ++state.nextId, ...data, created_at: new Date().toISOString() });
+    saveState(state);
+    return { ok: true, message: 'Thank you! Your message has been sent to Maa Majhighariani Entertainment Trust.' };
+  }
+
+  // Seats
+  m = pathname.match(/^\/api\/seasons\/(\d+)\/seats$/);
+  if (m && method === 'GET') {
+    const sid = Number(m[1]);
+    initSeasonSeats(state.seat_sections, state.seats_by_season, sid);
+    saveState(state);
+    const sections = state.seat_sections[sid];
+    const secMap = new Map(sections.map((s) => [s.code, s]));
+    const seats = state.seats_by_season[sid].map((s) => ({
+      ...s,
+      section_label: secMap.get(s.section_code)?.label || s.section_label,
+      price: secMap.get(s.section_code)?.price ?? s.price,
+    }));
+    const available = seats.filter((s) => s.status === 'available').length;
+    return { season: enrichSeason(state.seasons.find((s) => s.id === sid)), sections, seats, summary: { total: seats.length, available, booked: seats.length - available } };
+  }
+
+  m = pathname.match(/^\/api\/seasons\/(\d+)\/seats\/book$/);
+  if (m && method === 'POST') {
+    const sid = Number(m[1]);
+    initSeasonSeats(state.seat_sections, state.seats_by_season, sid);
+    const wa = normalizePhone(data.whatsapp);
+    if (!/^\+\d{10,15}$/.test(wa)) fail('Please enter a valid 10-digit or +91 WhatsApp number.');
+    const secMap = new Map(state.seat_sections[sid].map((s) => [s.code, s]));
+    const seats = state.seats_by_season[sid];
+    const selected = seats.filter((s) => (data.seat_codes || []).includes(s.seat_code));
+    if (!selected.length) fail('Select at least one seat.');
+    const unavail = selected.filter((s) => s.status !== 'available');
+    if (unavail.length) fail('One or more selected seats are already booked.');
+    const displaySeats = selected.map((s) => ({
+      seat_code: s.seat_code,
+      section_label: secMap.get(s.section_code)?.label || s.section_label,
+      row_label: s.row_label,
+      seat_number: s.seat_number,
+      price: secMap.get(s.section_code)?.price ?? s.price,
+    }));
+    const total = displaySeats.reduce((sum, x) => sum + Number(x.price), 0);
+    const bookingId = ++state.nextId;
+    const booking = {
+      id: bookingId,
+      season_id: sid,
+      booking_code: `SEAT-S${sid}-${String(bookingId).slice(-4)}`,
+      booker_name: data.booker_name,
+      whatsapp: wa,
+      email: data.email || '',
+      seats: displaySeats,
+      seat_count: displaySeats.length,
+      total_amount: total,
+      payment_method: data.payment_method || 'UPI',
+      payment_txn_id: `PAY-SEAT-${Date.now().toString(36).toUpperCase()}`,
+      payment_status: 'paid',
+      created_at: new Date().toISOString(),
+    };
+    selected.forEach((s) => {
+      s.status = 'booked';
+      s.booking_id = bookingId;
+    });
+    state.seat_bookings.unshift(booking);
+    saveState(state);
+    return { booking, message: `Booking Confirmed! Ticket ID: ${booking.booking_code}` };
+  }
+
+  m = pathname.match(/^\/api\/seasons\/(\d+)\/seats\/lookup$/);
+  if (m && method === 'GET') {
+    const sid = Number(m[1]);
+    const q = (query.get('q') || '').trim().toLowerCase();
+    const norm = normalizePhone(q);
+    const bookings = state.seat_bookings.filter(
+      (b) => b.season_id === sid && b.payment_status === 'paid' && (b.booking_code.toLowerCase() === q || b.whatsapp === norm || b.whatsapp.includes(q))
+    );
+    return { bookings };
+  }
+
+  // Admin
+  if (pathname === '/api/admin/request-otp' && method === 'POST') {
+    const email = String(data.email || '').trim().toLowerCase();
+    if (email !== 'mmetrgda@gmail.com') fail('Only mmetrgda@gmail.com is authorized.');
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    state.otps[`admin:${email}`] = code;
+    saveState(state);
+    return { ok: true, email, demo_otp: code };
+  }
+
+  if (pathname === '/api/admin/verify-otp' && method === 'POST') {
+    const email = String(data.email || '').trim().toLowerCase();
+    if (state.otps[`admin:${email}`] !== String(data.otp || '').trim()) fail('Invalid OTP code.');
+    delete state.otps[`admin:${email}`];
+    const tok = `atok-${++state.nextId}`;
+    state.sessions[tok] = { role: 'admin', email };
+    saveState(state);
+    return { token: tok, admin: { email } };
+  }
+
+  if (pathname === '/api/admin/me' && method === 'GET') {
+    const sess = state.sessions[token];
+    return { admin: sess?.role === 'admin' ? { email: sess.email } : null };
+  }
+
+  if (pathname === '/api/admin/logout' && method === 'POST') {
+    delete state.sessions[token];
+    saveState(state);
+    return { ok: true };
+  }
+
+  if (pathname === '/api/admin/overview' && method === 'GET') {
+    const participants = state.participants.map((p) => {
+      const cat = state.categories.find((c) => c.id === p.category_id);
+      const s = state.seasons.find((x) => x.id === p.season_id);
+      return {
+        ...p,
+        category_name: cat?.name || '',
+        season_number: s?.season_number,
+        vote_count: state.votes.filter((v) => v.participant_id === p.id).length,
+      };
+    });
+    return {
+      seasons: [...state.seasons].sort((a, b) => b.season_number - a.season_number).map(enrichSeason),
+      participants,
+      messages: state.contact_messages,
+      voters_count: state.voters.length,
+    };
+  }
+
+  if (pathname === '/api/admin/seasons' && method === 'POST') {
+    if (data.is_current) state.seasons.forEach((s) => (s.is_current = 0));
+    const created = { id: ++state.nextId, ...data, season_number: Number(data.season_number), registration_fee: Number(data.registration_fee), results_published: 0, is_current: data.is_current ? 1 : 0 };
+    state.seasons.push(created);
+    saveState(state);
+    return { season: enrichSeason(created), message: 'New season created successfully.' };
+  }
+
+  m = pathname.match(/^\/api\/admin\/seasons\/(\d+)$/);
+  if (m && method === 'PUT') {
+    const s = state.seasons.find((x) => x.id === Number(m[1]));
+    if (!s) fail('Season not found.');
+    if (data.is_current) state.seasons.forEach((x) => (x.is_current = 0));
+    Object.assign(s, data, { registration_fee: Number(data.registration_fee), is_current: data.is_current ? 1 : 0 });
+    saveState(state);
+    return { season: enrichSeason(s), message: 'Season updated successfully.' };
+  }
+
+  m = pathname.match(/^\/api\/admin\/seasons\/(\d+)\/finalize-winners$/);
+  if (m && method === 'POST') {
+    const sid = Number(m[1]);
+    const s = state.seasons.find((x) => x.id === sid);
+    if (!s) fail('Season not found.');
+    let count = 0;
+    for (const cat of state.categories) {
+      const contenders = state.participants
+        .filter((p) => p.season_id === sid && p.category_id === cat.id && p.payment_status === 'paid' && p.approval_status === 'approved')
+        .map((p) => ({ p, votes: state.votes.filter((v) => v.participant_id === p.id && v.season_id === sid).length }))
+        .sort((a, b) => b.votes - a.votes);
+      if (contenders.length) {
+        state.season_winners = state.season_winners.filter((w) => !(w.season_id === sid && w.category_id === cat.id));
+        state.season_winners.push({ id: ++state.nextId, season_id: sid, category_id: cat.id, winner_name: contenders[0].p.full_name, vote_count: contenders[0].votes });
+        count += 1;
+      }
+    }
+    s.results_published = 1;
+    s.status = 'completed';
+    saveState(state);
+    return { ok: true, message: `Season ${s.season_number} results finalized across ${count} active categories!` };
+  }
+
+  m = pathname.match(/^\/api\/admin\/participants\/(\d+)\/status$/);
+  if (m && method === 'PATCH') {
+    const p = state.participants.find((x) => x.id === Number(m[1]));
+    if (p) p.approval_status = data.approval_status;
+    saveState(state);
+    return { ok: true };
+  }
+
+  if (pathname === '/api/admin/gallery' && method === 'POST') {
+    const item = {
+      id: ++state.nextId,
+      season_id: data.season_id ? Number(data.season_id) : null,
+      title: data.title,
+      caption: data.caption || '',
+      tag: data.tag || 'Event',
+      image_path: data.gallery_image || '/assets/auditorium-hero.jpg',
+    };
+    state.gallery_images.push(item);
+    saveState(state);
+    return { image: item, message: 'Gallery photo uploaded.' };
+  }
+
+  m = pathname.match(/^\/api\/admin\/gallery\/(\d+)$/);
+  if (m && method === 'DELETE') {
+    state.gallery_images = state.gallery_images.filter((g) => g.id !== Number(m[1]));
+    saveState(state);
+    return { ok: true };
+  }
+
+  m = pathname.match(/^\/api\/admin\/seasons\/(\d+)\/seats$/);
+  if (m && method === 'GET') {
+    const sid = Number(m[1]);
+    initSeasonSeats(state.seat_sections, state.seats_by_season, sid);
+    saveState(state);
+    return {
+      sections: state.seat_sections[sid],
+      seats: state.seats_by_season[sid],
+      bookings: state.seat_bookings.filter((b) => b.season_id === sid),
+    };
+  }
+
+  if (pathname === '/api/admin/seats/section-price' && method === 'PATCH') {
+    const sid = Number(data.season_id);
+    initSeasonSeats(state.seat_sections, state.seats_by_season, sid);
+    state.seat_sections[sid].forEach((sec) => {
+      if (data.apply_all || sec.code === data.code) sec.price = Number(data.price);
+    });
+    saveState(state);
+    return { ok: true, message: 'Auditorium seat pricing updated.' };
+  }
+
+  if (pathname === '/api/admin/seats/toggle' && method === 'PATCH') {
+    const sid = Number(data.season_id);
+    initSeasonSeats(state.seat_sections, state.seats_by_season, sid);
+    state.seats_by_season[sid].forEach((s) => {
+      if (s.section_code === data.section_code) {
+        s.status = data.status;
+        if (data.status === 'available') s.booking_id = null;
+      }
+    });
+    saveState(state);
+    return { ok: true, message: `Updated seat availability to ${data.status}.` };
+  }
+
+  m = pathname.match(/^\/api\/admin\/seat-bookings\/(\d+)\/cancel$/);
+  if (m && method === 'POST') {
+    const bid = Number(m[1]);
+    const b = state.seat_bookings.find((x) => x.id === bid);
+    if (b) {
+      b.payment_status = 'cancelled';
+      (state.seats_by_season[b.season_id] || []).forEach((s) => {
+        if (s.booking_id === bid) {
+          s.status = 'available';
+          s.booking_id = null;
+        }
+      });
+    }
+    saveState(state);
+    return { ok: true, message: 'Booking cancelled and seats released.' };
+  }
+
+  fail(`Unsupported offline demo route: ${method} ${pathname}`);
+}
