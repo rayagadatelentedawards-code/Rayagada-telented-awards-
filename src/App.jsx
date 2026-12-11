@@ -96,6 +96,15 @@ export default function App() {
       .finally(() => setLoading(false));
   }, [refreshMeta, refreshVoter, refreshAdmin]);
 
+  // Retry /api/meta automatically if server is waking up from Render free-tier sleep
+  useEffect(() => {
+    if (meta) return undefined;
+    const retryId = setInterval(() => {
+      refreshMeta().catch(() => {});
+    }, 4000);
+    return () => clearInterval(retryId);
+  }, [meta, refreshMeta]);
+
   // Keep live season indicators, timer state, and QR config fresh across tabs & PWA resume
   useEffect(() => {
     const syncLive = () => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rta-pwa-v2';
+const CACHE_NAME = 'rta-pwa-v3';
 const CORE_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -22,6 +22,18 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+async function isRealAppHtml(res) {
+  try {
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('text/html')) return false;
+    const text = await res.clone().text();
+    // Never cache Render's "Service Waking Up" screen over our real app shell
+    return text.includes('id="root"') && text.includes('Rayagada Talented Awards');
+  } catch {
+    return false;
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -30,23 +42,30 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
 
-  // Network-first so Render updates show immediately, with offline cache fallback
+  // Instant Stale-While-Revalidate for navigation & static assets so the PWA/APK opens directly
   event.respondWith(
-    fetch(request)
-      .then((res) => {
-        if (res && res.status === 200) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(async () => {
-        const cached = await caches.match(request);
-        if (cached) return cached;
-        if (request.mode === 'navigate') {
-          return caches.match('/');
-        }
-        return Response.error();
-      })
+    caches.match(request.mode === 'navigate' ? '/' : request).then((cached) => {
+      const networkFetch = fetch(request)
+        .then(async (res) => {
+          if (res && res.status === 200) {
+            if (request.mode === 'navigate') {
+              if (await isRealAppHtml(res)) {
+                const copy = res.clone();
+                caches.open(CACHE_NAME).then((c) => c.put('/', copy)).catch(() => {});
+              }
+            } else {
+              const ct = res.headers.get('content-type') || '';
+              if (!ct.includes('text/html')) {
+                const copy = res.clone();
+                caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => {});
+              }
+            }
+          }
+          return res;
+        })
+        .catch(() => cached);
+
+      return cached || networkFetch;
+    })
   );
 });
