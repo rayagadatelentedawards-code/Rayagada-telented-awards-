@@ -1,3 +1,4 @@
+import './env.js';
 import express from 'express';
 import multer from 'multer';
 import path from 'node:path';
@@ -7,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { db, initSchema } from './db.js';
 import { seedDatabase } from './seed.js';
 import { ensureSeatsForSeason } from './seatsSeed.js';
+import { createSupabaseStore } from './supabaseStore.js';
+import { createSupabaseRouter } from './supabaseRouter.js';
 import {
   ADMIN_EMAIL,
   DEMO_MODE,
@@ -62,6 +65,16 @@ const upload = multer({
   limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB max
 });
 
+const supabaseEnabled = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+let sbStore = null;
+if (supabaseEnabled) {
+  sbStore = createSupabaseStore();
+  sbStore.initAndSeed().catch((err) => {
+    console.warn('[SUPABASE] Schema not ready yet (falling back to SQLite):', err?.message || err);
+  });
+  app.use(createSupabaseRouter(sbStore, upload));
+}
+
 function isWithinWindow(startStr, endStr) {
   const now = Date.now();
   const start = new Date(startStr).getTime();
@@ -101,7 +114,14 @@ function enrichSeason(season) {
 // ==========================================
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, show: 'Rayagada Talented Awards', organizer: 'Maa Majhighariani Entertainment Trust' });
+  res.json({
+    ok: true,
+    database: 'sqlite',
+    supabase_configured: supabaseEnabled,
+    supabase_schema_pending: supabaseEnabled,
+    show: 'Rayagada Talented Awards',
+    organizer: 'Maa Majhighariani Entertainment Trust',
+  });
 });
 
 app.get('/api/meta', (_req, res) => {

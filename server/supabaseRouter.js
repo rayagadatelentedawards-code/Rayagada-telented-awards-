@@ -1,0 +1,272 @@
+import express from 'express';
+
+export function createSupabaseRouter(store, upload) {
+  const router = express.Router();
+
+  function extractToken(req) {
+    const header = req.headers.authorization || '';
+    return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  }
+
+  async function requireSbAdmin(req, res, next) {
+    try {
+      const session = await store.getSession(extractToken(req));
+      if (!session || session.role !== 'admin') {
+        return res.status(401).json({ error: 'Admin authentication required.' });
+      }
+      req.admin = session;
+      next();
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+
+  async function requireSbVoter(req, res, next) {
+    try {
+      const token = extractToken(req);
+      const session = await store.getSession(token);
+      if (!session || session.role !== 'voter' || !session.subject_id) {
+        return res.status(401).json({ error: 'Phone-verified voter profile required.' });
+      }
+      const voter = await store.getVoterById(session.subject_id);
+      if (!voter || !voter.phone_verified) {
+        return res.status(401).json({ error: 'Verified voter account not found.' });
+      }
+      req.voter = voter;
+      req.session = session;
+      next();
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+
+  const asyncWrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+  // Only handle requests once Supabase schema is initialized
+  router.use(async (req, res, next) => {
+    if (!store.isReady()) {
+      const init = await store.initAndSeed().catch(() => ({ ready: false }));
+      if (!init.ready) return next('router');
+    }
+    return next();
+  });
+
+  router.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      database: 'supabase',
+      show: 'Rayagada Talented Awards',
+      organizer: 'Maa Majhighariani Entertainment Trust',
+    });
+  });
+
+  router.get('/api/meta', asyncWrap(async (_req, res) => {
+    res.json(await store.getMeta());
+  }));
+
+  router.get('/api/seasons/:id/results', asyncWrap(async (req, res) => {
+    const data = await store.getSeasonResults(Number(req.params.id));
+    if (!data) return res.status(404).json({ error: 'Season not found.' });
+    res.json(data);
+  }));
+
+  router.post(
+    '/api/registrations',
+    upload.fields([
+      { name: 'passport_photo', maxCount: 1 },
+      { name: 'work_file', maxCount: 1 },
+    ]),
+    asyncWrap(async (req, res) => {
+      const result = await store.createRegistration(req.body || {}, req.files);
+      if (result.error) return res.status(result.status).json({ error: result.error });
+      res.status(result.status).json(result.data);
+    })
+  );
+
+  router.post('/api/registrations/:id/pay', asyncWrap(async (req, res) => {
+    const result = await store.payRegistration(Number(req.params.id), req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.get('/api/seasons/:id/nominees', asyncWrap(async (req, res) => {
+    const categoryId = req.query.category_id ? Number(req.query.category_id) : null;
+    res.json(await store.getSeasonNominees(Number(req.params.id), categoryId));
+  }));
+
+  router.post('/api/voter/request-otp', asyncWrap(async (req, res) => {
+    const result = await store.requestVoterOtp(req.body?.full_name, req.body?.phone);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json({
+      ...result.data,
+      message: result.data.demo_otp
+        ? `Verification OTP sent to ${result.data.phone} (Demo Mode OTP: ${result.data.demo_otp})`
+        : `Verification OTP sent via SMS to ${result.data.phone}.`,
+    });
+  }));
+
+  router.post('/api/voter/verify-otp', asyncWrap(async (req, res) => {
+    const result = await store.verifyVoterOtp(req.body?.full_name, req.body?.phone, req.body?.otp);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json(result.data);
+  }));
+
+  router.get('/api/voter/me', asyncWrap(async (req, res) => {
+    const session = await store.getSession(extractToken(req));
+    res.json(await store.getVoterMe(session));
+  }));
+
+  router.post('/api/voter/logout', asyncWrap(async (req, res) => {
+    res.json(await store.logoutSession(extractToken(req)));
+  }));
+
+  router.post('/api/votes', requireSbVoter, asyncWrap(async (req, res) => {
+    const result = await store.castVote(req.voter, req.body?.season_id, req.body?.participant_id);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.get('/api/gallery', asyncWrap(async (req, res) => {
+    const seasonId = req.query.season_id ? Number(req.query.season_id) : null;
+    res.json(await store.getGallery(seasonId));
+  }));
+
+  router.post('/api/contact', asyncWrap(async (req, res) => {
+    const { name, email, message } = req.body || {};
+    if (!name?.trim() || !email?.trim() || !message?.trim()) {
+      return res.status(400).json({ error: 'Name, email, and message are required.' });
+    }
+    res.status(201).json(await store.createContactMessage(req.body));
+  }));
+
+  router.post('/api/admin/request-otp', asyncWrap(async (req, res) => {
+    const result = await store.requestAdminOtp(req.body?.email);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json({
+      ...result.data,
+      message: result.data.demo_otp
+        ? `Admin OTP sent to ${result.data.email} (Demo Mode OTP: ${result.data.demo_otp})`
+        : `Admin login OTP sent to ${result.data.email}.`,
+    });
+  }));
+
+  router.post('/api/admin/verify-otp', asyncWrap(async (req, res) => {
+    const result = await store.verifyAdminOtp(req.body?.email, req.body?.otp);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json(result.data);
+  }));
+
+  router.get('/api/admin/me', asyncWrap(async (req, res) => {
+    const session = await store.getSession(extractToken(req));
+    if (!session || session.role !== 'admin') return res.json({ admin: null });
+    res.json({ admin: { email: session.identifier } });
+  }));
+
+  router.post('/api/admin/logout', asyncWrap(async (req, res) => {
+    const session = await store.getSession(extractToken(req));
+    if (session && session.role === 'admin') await store.logoutSession(session.token);
+    res.json({ ok: true });
+  }));
+
+  router.get('/api/admin/overview', requireSbAdmin, asyncWrap(async (_req, res) => {
+    res.json(await store.getAdminOverview());
+  }));
+
+  router.post('/api/admin/seasons', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.createSeason(req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.put('/api/admin/seasons/:id', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.updateSeason(Number(req.params.id), req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.patch('/api/admin/participants/:id/status', requireSbAdmin, asyncWrap(async (req, res) => {
+    const { approval_status } = req.body || {};
+    if (!['pending', 'approved', 'rejected'].includes(approval_status)) {
+      return res.status(400).json({ error: 'Invalid approval status.' });
+    }
+    res.json(await store.updateParticipantStatus(Number(req.params.id), approval_status));
+  }));
+
+  router.post('/api/admin/seasons/:id/finalize-winners', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.finalizeSeasonWinners(Number(req.params.id));
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.post('/api/admin/gallery', requireSbAdmin, upload.single('gallery_image'), asyncWrap(async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Image file is required.' });
+    if (!req.body?.title?.trim()) return res.status(400).json({ error: 'Image title is required.' });
+    const result = await store.addGalleryImage(req.body, req.file);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.delete('/api/admin/gallery/:id', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.deleteGalleryImage(Number(req.params.id));
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  // Auditorium seats
+  router.get('/api/seasons/:id/seats', asyncWrap(async (req, res) => {
+    const data = await store.getSeasonSeats(Number(req.params.id));
+    if (!data) return res.status(404).json({ error: 'Season not found.' });
+    res.json(data);
+  }));
+
+  router.post('/api/seasons/:id/seats/book', asyncWrap(async (req, res) => {
+    const body = req.body || {};
+    if (!Array.isArray(body.seat_codes) || body.seat_codes.length === 0) {
+      return res.status(400).json({ error: 'Please select at least one available seat.' });
+    }
+    if (body.seat_codes.length > 10) {
+      return res.status(400).json({ error: 'You can book up to 10 seats per transaction.' });
+    }
+    if (!String(body.booker_name || '').trim()) {
+      return res.status(400).json({ error: 'Full name is required to confirm your seat booking.' });
+    }
+    const result = await store.bookSeats(Number(req.params.id), body);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.get('/api/seasons/:id/seats/lookup', asyncWrap(async (req, res) => {
+    res.json(await store.lookupSeatBookings(Number(req.params.id), req.query.q));
+  }));
+
+  router.get('/api/admin/seasons/:id/seats', requireSbAdmin, asyncWrap(async (req, res) => {
+    res.json(await store.getAdminSeats(Number(req.params.id)));
+  }));
+
+  router.patch('/api/admin/seats/section-price', requireSbAdmin, asyncWrap(async (req, res) => {
+    const { season_id, price } = req.body || {};
+    if (!Number(season_id) || Number.isNaN(Number(price)) || Number(price) < 0) {
+      return res.status(400).json({ error: 'Valid season and non-negative seat amount required.' });
+    }
+    res.json(await store.updateSectionPrice(req.body));
+  }));
+
+  router.patch('/api/admin/seats/toggle', requireSbAdmin, asyncWrap(async (req, res) => {
+    if (!['available', 'booked'].includes(req.body?.status)) {
+      return res.status(400).json({ error: 'Status must be available or booked.' });
+    }
+    res.json(await store.toggleSeats(req.body));
+  }));
+
+  router.post('/api/admin/seat-bookings/:id/cancel', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.cancelSeatBooking(Number(req.params.id));
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.use((err, _req, res, _next) => {
+    res.status(500).json({ error: err.message || 'Server error.' });
+  });
+
+  return router;
+}
