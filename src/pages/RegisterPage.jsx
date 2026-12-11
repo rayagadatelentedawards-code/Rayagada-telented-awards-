@@ -38,8 +38,17 @@ export default function RegisterPage({ meta, onRefreshMeta, onNavigate }) {
     return Object.entries(map);
   }, [categories]);
 
-  const paymentQr = meta?.payment_qr || {};
+  const [liveQr, setLiveQr] = useState(null);
+  const paymentQr = liveQr || meta?.payment_qr || {};
   const registrationQrUrl = paymentQr.registration_qr_url || '';
+
+  useEffect(() => {
+    apiRequest('/api/payment-qr')
+      .then((q) => {
+        if (q) setLiveQr(q);
+      })
+      .catch(() => {});
+  }, []);
 
   const [form, setForm] = useState({
     full_name: '',

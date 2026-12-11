@@ -45,8 +45,17 @@ export default function SeatBookingPage({ meta }) {
   const activeSeason = seasons.find((s) => s.is_current) || seasons[0] || meta?.currentSeason || null;
   const isBookingOpen = Boolean(activeSeason && activeSeason.status !== 'completed' && activeSeason.is_registration_open);
 
-  const paymentQr = meta?.payment_qr || {};
+  const [liveQr, setLiveQr] = useState(null);
+  const paymentQr = liveQr || meta?.payment_qr || {};
   const seatQrUrl = paymentQr.seat_booking_qr_url || '';
+
+  useEffect(() => {
+    apiRequest('/api/payment-qr')
+      .then((q) => {
+        if (q) setLiveQr(q);
+      })
+      .catch(() => {});
+  }, []);
 
   const [seatData, setSeatData] = useState(null);
   const [loading, setLoading] = useState(false);

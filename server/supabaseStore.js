@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { TALENT_CATEGORIES, SEASON3_MEMORIES } from './seed.js';
 import { AUDITORIUM_LAYOUT_SPEC } from './seatsSeed.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_MODE, normalizePhone, isValidPhone } from './auth.js';
+import { normalizeImageUpload } from './imageNormalize.js';
 
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'awards-uploads';
 
@@ -299,11 +300,15 @@ export function createSupabaseStore() {
 
   async function uploadFile(file, folder) {
     if (!file) return '';
-    const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '') || '.bin';
+    const rawBuffer = file.buffer || fs.readFileSync(file.path);
+    const normalized = await normalizeImageUpload(rawBuffer, file.mimetype);
+    const ext =
+      normalized.ext ||
+      path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '') ||
+      '.bin';
     const key = `${folder}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
-    const buffer = file.buffer || fs.readFileSync(file.path);
-    const { error } = await sb.storage.from(BUCKET).upload(key, buffer, {
-      contentType: file.mimetype || 'application/octet-stream',
+    const { error } = await sb.storage.from(BUCKET).upload(key, normalized.buffer, {
+      contentType: normalized.mimeType || 'application/octet-stream',
       upsert: false,
     });
     if (file.path && fs.existsSync(file.path)) {

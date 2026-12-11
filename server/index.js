@@ -10,6 +10,7 @@ import { seedDatabase } from './seed.js';
 import { ensureSeatsForSeason } from './seatsSeed.js';
 import { createSupabaseStore } from './supabaseStore.js';
 import { createSupabaseRouter } from './supabaseRouter.js';
+import { normalizeImageUpload } from './imageNormalize.js';
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
@@ -913,21 +914,41 @@ app.post('/api/admin/participants/:id/reject-payment', requireAdmin, (req, res) 
   res.json({ ok: true, participant: updated, message: `Payment rejected for ${updated.full_name}.` });
 });
 
-app.post('/api/admin/payment-qr', requireAdmin, upload.single('qr_image'), (req, res) => {
-  const current = getSqlitePaymentQr();
-  const next = { ...current };
-  if (req.body?.upi_id !== undefined) {
-    next.upi_id = String(req.body.upi_id || '').trim() || 'mmetrgda@upi';
+async function normalizeDiskFile(file, subdir) {
+  if (!file) return '';
+  const rawBuffer = fs.readFileSync(file.path);
+  const norm = await normalizeImageUpload(rawBuffer, file.mimetype);
+  if (norm.converted) {
+    const newName = `${path.basename(file.filename, path.extname(file.filename))}.jpg`;
+    const newPath = path.join(UPLOADS_DIR, subdir, newName);
+    fs.writeFileSync(newPath, norm.buffer);
+    if (newPath !== file.path && fs.existsSync(file.path)) {
+      fs.unlinkSync(file.path);
+    }
+    return `/uploads/${subdir}/${newName}`;
   }
-  if (req.file) {
-    const qrType = req.body?.qr_type;
-    const url = `/uploads/qr/${req.file.filename}`;
-    if (qrType === 'registration') next.registration_qr_url = url;
-    else if (qrType === 'seat_booking') next.seat_booking_qr_url = url;
-    else return res.status(400).json({ error: 'Invalid qr_type.' });
+  return `/uploads/${subdir}/${file.filename}`;
+}
+
+app.post('/api/admin/payment-qr', requireAdmin, upload.single('qr_image'), async (req, res) => {
+  try {
+    const current = getSqlitePaymentQr();
+    const next = { ...current };
+    if (req.body?.upi_id !== undefined) {
+      next.upi_id = String(req.body.upi_id || '').trim() || 'mmetrgda@upi';
+    }
+    if (req.file) {
+      const qrType = req.body?.qr_type;
+      const url = await normalizeDiskFile(req.file, 'qr');
+      if (qrType === 'registration') next.registration_qr_url = url;
+      else if (qrType === 'seat_booking') next.seat_booking_qr_url = url;
+      else return res.status(400).json({ error: 'Invalid qr_type.' });
+    }
+    const saved = saveSqlitePaymentQr(next);
+    res.json({ ok: true, payment_qr: saved, message: req.file ? 'Official QR code uploaded!' : 'Payment details updated.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'QR upload failed.' });
   }
-  const saved = saveSqlitePaymentQr(next);
-  res.json({ ok: true, payment_qr: saved, message: req.file ? 'Official QR code uploaded!' : 'Payment details updated.' });
 });
 
 app.delete('/api/admin/payment-qr/:qrType', requireAdmin, (req, res) => {
