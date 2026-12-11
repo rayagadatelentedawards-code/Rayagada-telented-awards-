@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "Rayagada Talented Awards",
+  "short_name": "RTA Awards",
+  "description": "Official annual awards portal of Maa Majhighariani Entertainment Trust — participant registration, auditorium seat booking, public voting, and ceremony gallery.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#140720",
+  "theme_color": "#502D55",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["entertainment", "events"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
