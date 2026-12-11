@@ -167,5 +167,10 @@ export function initSchema() {
       sort_order INTEGER NOT NULL DEFAULT 0,
       UNIQUE(season_id, seat_code)
     );
+
+    CREATE TABLE IF NOT EXISTS site_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT ''
+    );
   `);
 }

@@ -51,7 +51,7 @@ export default function SeasonsPage({ meta, onNavigate }) {
           <div>
             <h1 className="section-title">Seasons &amp; Event Schedule</h1>
             <p className="section-sub">
-              Explore completed Seasons 1 &amp; 2 winners and inspect upcoming Season 3 event details, online registration window, and live voting standings.
+              Explore completed Seasons 1, 2 &amp; 3 archive details and event milestones, or view active category standings once a new season opens.
             </p>
           </div>
         </div>
@@ -80,15 +80,19 @@ export default function SeasonsPage({ meta, onNavigate }) {
               <div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                   <span className="badge badge-gold">Season {activeSeason.season_number}</span>
-                  {activeSeason.status === 'completed' ? (
-                    <span className="badge badge-green">
-                      <CheckCircle2 size={12} /> Completed &amp; Results Published
-                    </span>
-                  ) : (
-                    <span className="badge badge-crimson">
-                      <Clock size={12} /> {activeSeason.status.toUpperCase()}
-                    </span>
-                  )}
+                {activeSeason.status === 'completed' && !activeSeason.results_published ? (
+                  <span className="badge badge-green">
+                    <CheckCircle2 size={12} /> Completed · Gallery Archived
+                  </span>
+                ) : activeSeason.status === 'completed' ? (
+                  <span className="badge badge-green">
+                    <CheckCircle2 size={12} /> Completed &amp; Results Published
+                  </span>
+                ) : (
+                  <span className="badge badge-crimson">
+                    <Clock size={12} /> {activeSeason.status.toUpperCase()}
+                  </span>
+                )}
                 </div>
                 <h2 style={{ marginBottom: 4, color: 'var(--text)' }}>{activeSeason.title}</h2>
                 {activeSeason.subtitle && (
@@ -168,6 +172,17 @@ export default function SeasonsPage({ meta, onNavigate }) {
 
         {loading ? (
           <div className="card">Loading season categories...</div>
+        ) : activeSeason?.status === 'completed' && filteredResults.every((r) => !r.official_winner && r.nominees.length === 0) ? (
+          <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+            <Trophy size={36} color="var(--gold)" style={{ margin: '0 auto 12px' }} />
+            <h3 style={{ marginBottom: 6 }}>Season {activeSeason.season_number} Completed — Gallery Archive</h3>
+            <p style={{ color: 'var(--text-muted)', maxWidth: 540, margin: '0 auto 18px' }}>
+              No nominee registrations, votes, or winner records are stored for Season {activeSeason.season_number} — only official event memories are archived in the Photo Gallery. All {resultsData?.results?.length || 42} talent categories will reopen when the organization launches a new season.
+            </p>
+            <button className="btn btn-gold btn-sm" onClick={() => onNavigate('gallery')}>
+              View Ceremony Photo Gallery
+            </button>
+          </div>
         ) : (
           <div className="grid-3">
             {filteredResults.map((row) => (

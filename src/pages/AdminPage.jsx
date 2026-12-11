@@ -17,6 +17,8 @@ import {
   Lock,
   Eye,
   EyeOff,
+  QrCode,
+  Upload,
 } from 'lucide-react';
 import { apiRequest, formatDateTime, setAdminToken } from '../api.js';
 
@@ -64,6 +66,22 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
   const [adminSeats, setAdminSeats] = useState(null);
   const [sectionPrices, setSectionPrices] = useState({});
   const [uniformSeatPrice, setUniformSeatPrice] = useState('199');
+
+  // Payment QR settings state
+  const [paymentQr, setPaymentQr] = useState(
+    meta?.payment_qr || { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi' }
+  );
+  const [regQrFile, setRegQrFile] = useState(null);
+  const [seatQrFile, setSeatQrFile] = useState(null);
+  const [upiId, setUpiId] = useState(meta?.payment_qr?.upi_id || 'mmetrgda@upi');
+  const [qrBusy, setQrBusy] = useState(false);
+
+  useEffect(() => {
+    if (meta?.payment_qr) {
+      setPaymentQr(meta.payment_qr);
+      setUpiId(meta.payment_qr.upi_id || 'mmetrgda@upi');
+    }
+  }, [meta?.payment_qr]);
 
   const loadAdminSeats = async (targetSeasonId) => {
     const sid = targetSeasonId || seatSeasonId || meta?.currentSeason?.id;
@@ -229,6 +247,64 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
       await Promise.all([loadAdminData(), onRefreshMeta()]);
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleReviewParticipantPayment = async (id, approve) => {
+    setNotice(null);
+    try {
+      const endpoint = approve
+        ? `/api/admin/participants/${id}/approve-payment`
+        : `/api/admin/participants/${id}/reject-payment`;
+      const res = await apiRequest(endpoint, { method: 'POST', auth: 'admin' });
+      setNotice({ type: approve ? 'success' : 'error', text: res.message });
+      await Promise.all([loadAdminData(), onRefreshMeta()]);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleUploadPaymentQr = async (qrType, file) => {
+    setNotice(null);
+    try {
+      setQrBusy(true);
+      const fd = new FormData();
+      if (qrType) fd.append('qr_type', qrType);
+      fd.append('upi_id', upiId);
+      if (file) fd.append('qr_image', file);
+      const res = await apiRequest('/api/admin/payment-qr', {
+        method: 'POST',
+        auth: 'admin',
+        body: fd,
+        isFormData: true,
+      });
+      setPaymentQr(res.payment_qr);
+      if (qrType === 'registration') setRegQrFile(null);
+      if (qrType === 'seat_booking') setSeatQrFile(null);
+      setNotice({ type: 'success', text: res.message });
+      await onRefreshMeta();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setQrBusy(false);
+    }
+  };
+
+  const handleClearPaymentQr = async (qrType) => {
+    setNotice(null);
+    try {
+      setQrBusy(true);
+      const res = await apiRequest(`/api/admin/payment-qr/${qrType}`, {
+        method: 'DELETE',
+        auth: 'admin',
+      });
+      setPaymentQr(res.payment_qr);
+      setNotice({ type: 'success', text: 'QR code image removed.' });
+      await onRefreshMeta();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setQrBusy(false);
     }
   };
 
@@ -428,6 +504,9 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
           </button>
           <button className={`tab-btn ${tab === 'gallery' ? 'active' : ''}`} onClick={() => setTab('gallery')}>
             <ImageIcon size={15} /> Gallery Manager ({gallery.length})
+          </button>
+          <button className={`tab-btn ${tab === 'payment-qr' ? 'active' : ''}`} onClick={() => setTab('payment-qr')}>
+            <QrCode size={15} /> Payment QR Codes
           </button>
           <button className={`tab-btn ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}>
             <MessageSquare size={15} /> Contact Inquiries ({overview?.messages?.length || 0})
@@ -708,8 +787,20 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
                         </div>
                       </td>
                       <td>
-                        <span className={`badge ${p.payment_status === 'paid' ? 'badge-green' : 'badge-crimson'}`}>
-                          {p.payment_status} · ₹{p.payment_amount}
+                        <span
+                          className={`badge ${
+                            p.payment_status === 'paid' && p.approval_status === 'approved'
+                              ? 'badge-green'
+                              : p.payment_status === 'pending' && p.payment_txn_id
+                                ? 'badge-amber'
+                                : 'badge-crimson'
+                          }`}
+                        >
+                          {p.payment_status === 'paid' && p.approval_status === 'approved'
+                            ? `Confirmed · ₹${p.payment_amount}`
+                            : p.payment_status === 'pending' && p.payment_txn_id
+                              ? `Pending Approval · ₹${p.payment_amount}`
+                              : `${p.payment_status} · ₹${p.payment_amount}`}
                         </span>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: 4 }}>
                           {p.payment_txn_id || 'Unpaid'}
@@ -719,16 +810,38 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
                         </div>
                       </td>
                       <td>
-                        <select
-                          className="select"
-                          style={{ padding: '6px 8px', fontSize: '0.82rem', minWidth: 115 }}
-                          value={p.approval_status}
-                          onChange={(e) => handleParticipantStatus(p.id, e.target.value)}
-                        >
-                          <option value="approved">approved</option>
-                          <option value="pending">pending</option>
-                          <option value="rejected">rejected</option>
-                        </select>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {!(p.payment_status === 'paid' && p.approval_status === 'approved') && (
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-gold btn-sm"
+                                style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                                onClick={() => handleReviewParticipantPayment(p.id, true)}
+                              >
+                                <CheckCircle2 size={13} /> Approve Payment
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-crimson btn-sm"
+                                style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                                onClick={() => handleReviewParticipantPayment(p.id, false)}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                          <select
+                            className="select"
+                            style={{ padding: '6px 8px', fontSize: '0.82rem', minWidth: 115 }}
+                            value={p.approval_status}
+                            onChange={(e) => handleParticipantStatus(p.id, e.target.value)}
+                          >
+                            <option value="approved">approved</option>
+                            <option value="pending">pending</option>
+                            <option value="rejected">rejected</option>
+                          </select>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -834,7 +947,148 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
           </div>
         )}
 
-        {/* TAB 4: CONTACT MESSAGES */}
+        {/* TAB 4: PAYMENT QR CODES */}
+        {tab === 'payment-qr' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className="card">
+              <h2 style={{ marginBottom: 6, fontSize: '1.2rem' }}>
+                <QrCode size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />
+                Official Payment QR Code Setup
+              </h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: 16 }}>
+                Upload your official trust payment QR images directly from device storage. Participants and auditorium seat bookers will scan these QR codes to pay and wait for your Admin approval.
+              </p>
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 18 }}>
+                <div className="form-field" style={{ flex: 1, minWidth: 220 }}>
+                  <label className="form-label">Official UPI ID Display (Shown Below QR)</label>
+                  <input
+                    className="input"
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    placeholder="e.g. mmetrgda@upi"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={qrBusy}
+                  onClick={() => handleUploadPaymentQr('', null)}
+                >
+                  <Save size={15} /> Save UPI ID
+                </button>
+              </div>
+
+              <div className="grid-2" style={{ gap: 18 }}>
+                {/* Registration QR */}
+                <div className="card-soft">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <strong style={{ color: 'var(--gold-bright)' }}>1. Registration Form QR Code</strong>
+                    <span className={`badge ${paymentQr.registration_qr_url ? 'badge-green' : 'badge-amber'}`}>
+                      {paymentQr.registration_qr_url ? 'Uploaded' : 'Not Set'}
+                    </span>
+                  </div>
+
+                  {paymentQr.registration_qr_url && (
+                    <div style={{ textAlign: 'center', marginBottom: 12 }}>
+                      <div style={{ display: 'inline-block', background: '#fff', padding: 8, borderRadius: 10 }}>
+                        <img
+                          src={paymentQr.registration_qr_url}
+                          alt="Registration Payment QR"
+                          style={{ width: 170, height: 170, objectFit: 'contain', display: 'block' }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="form-field" style={{ marginBottom: 10 }}>
+                    <label className="form-label">Choose Registration QR Image (from phone/PC)</label>
+                    <input
+                      type="file"
+                      className="input"
+                      accept="image/*"
+                      onChange={(e) => setRegQrFile(e.target.files?.[0] || null)}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={!regQrFile || qrBusy}
+                      onClick={() => handleUploadPaymentQr('registration', regQrFile)}
+                    >
+                      <Upload size={14} /> {qrBusy ? 'Uploading...' : 'Upload Registration QR'}
+                    </button>
+                    {paymentQr.registration_qr_url && (
+                      <button
+                        type="button"
+                        className="btn btn-crimson btn-sm"
+                        disabled={qrBusy}
+                        onClick={() => handleClearPaymentQr('registration')}
+                      >
+                        <Trash2 size={14} /> Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Seat Booking QR */}
+                <div className="card-soft">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <strong style={{ color: 'var(--gold-bright)' }}>2. Seat Booking Form QR Code</strong>
+                    <span className={`badge ${paymentQr.seat_booking_qr_url ? 'badge-green' : 'badge-amber'}`}>
+                      {paymentQr.seat_booking_qr_url ? 'Uploaded' : 'Not Set'}
+                    </span>
+                  </div>
+
+                  {paymentQr.seat_booking_qr_url && (
+                    <div style={{ textAlign: 'center', marginBottom: 12 }}>
+                      <div style={{ display: 'inline-block', background: '#fff', padding: 8, borderRadius: 10 }}>
+                        <img
+                          src={paymentQr.seat_booking_qr_url}
+                          alt="Seat Booking Payment QR"
+                          style={{ width: 170, height: 170, objectFit: 'contain', display: 'block' }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="form-field" style={{ marginBottom: 10 }}>
+                    <label className="form-label">Choose Seat Booking QR Image (from phone/PC)</label>
+                    <input
+                      type="file"
+                      className="input"
+                      accept="image/*"
+                      onChange={(e) => setSeatQrFile(e.target.files?.[0] || null)}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={!seatQrFile || qrBusy}
+                      onClick={() => handleUploadPaymentQr('seat_booking', seatQrFile)}
+                    >
+                      <Upload size={14} /> {qrBusy ? 'Uploading...' : 'Upload Seat Booking QR'}
+                    </button>
+                    {paymentQr.seat_booking_qr_url && (
+                      <button
+                        type="button"
+                        className="btn btn-crimson btn-sm"
+                        disabled={qrBusy}
+                        onClick={() => handleClearPaymentQr('seat_booking')}
+                      >
+                        <Trash2 size={14} /> Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: CONTACT MESSAGES */}
         {tab === 'messages' && overview && (
           <div className="card">
             <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Contact Us Submissions</h2>
@@ -1074,17 +1328,45 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
                           </td>
                           <td>
                             <strong>₹{b.total_amount}</strong>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>{b.payment_txn_id}</div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>{b.payment_txn_display || b.payment_txn_id}</div>
                           </td>
                           <td>
-                            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                              <span className={`badge ${b.payment_status === 'paid' ? 'badge-green' : 'badge-crimson'}`}>
-                                {b.payment_status}
+                            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                              <span
+                                className={`badge ${
+                                  b.approval_state === 'confirmed'
+                                    ? 'badge-green'
+                                    : b.approval_state === 'cancelled'
+                                      ? 'badge-crimson'
+                                      : 'badge-amber'
+                                }`}
+                              >
+                                {b.approval_state === 'confirmed'
+                                  ? 'Confirmed (Paid)'
+                                  : b.approval_state === 'cancelled'
+                                    ? 'Rejected / Cancelled'
+                                    : 'Pending Approval'}
                               </span>
+                              {b.approval_state === 'pending_approval' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-gold btn-sm"
+                                  onClick={async () => {
+                                    const res = await apiRequest(`/api/admin/seat-bookings/${b.id}/approve`, {
+                                      method: 'POST',
+                                      auth: 'admin',
+                                    });
+                                    setNotice({ type: 'success', text: res.message });
+                                    await loadAdminSeats(seatSeasonId);
+                                  }}
+                                >
+                                  <CheckCircle2 size={13} /> Approve Payment
+                                </button>
+                              )}
                               {b.payment_status === 'paid' && (
                                 <button
                                   type="button"
-                                  className="btn btn-outline btn-sm"
+                                  className="btn btn-crimson btn-sm"
                                   onClick={async () => {
                                     const res = await apiRequest(`/api/admin/seat-bookings/${b.id}/cancel`, {
                                       method: 'POST',
@@ -1094,7 +1376,7 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
                                     await loadAdminSeats(seatSeasonId);
                                   }}
                                 >
-                                  Cancel &amp; Free Seats
+                                  {b.approval_state === 'pending_approval' ? 'Reject & Free Seats' : 'Cancel & Free Seats'}
                                 </button>
                               )}
                             </div>

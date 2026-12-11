@@ -1,7 +1,7 @@
 // Offline in-app demo data store used only when running inside the Standalone Demo APK
 // (origin http://app.rayagadaawards.local) so every feature works 100% offline.
 
-const STORAGE_KEY = 'rta_standalone_demo_v1';
+const STORAGE_KEY = 'rta_standalone_demo_v2';
 
 const CATEGORIES_SPEC = [
   ['Best Actor', 'Acting & Cinema'],
@@ -110,7 +110,7 @@ function createInitialState() {
       reg_end: '2024-11-30T23:59',
       vote_start: '2024-10-15T00:00',
       vote_end: '2024-11-30T23:59',
-      results_published: 1,
+      results_published: 0,
       is_current: 0,
     },
     {
@@ -127,7 +127,7 @@ function createInitialState() {
       reg_end: '2025-11-30T23:59',
       vote_start: '2025-10-15T00:00',
       vote_end: '2025-11-30T23:59',
-      results_published: 1,
+      results_published: 0,
       is_current: 0,
     },
     {
@@ -135,71 +135,23 @@ function createInitialState() {
       season_number: 3,
       title: 'Rayagada Talented Awards — Season 3',
       subtitle: 'Grand Annual Edition · Celebrating 42 Talent Categories',
-      status: 'upcoming',
+      status: 'completed',
       event_date: '2026-12-06',
       venue: 'Biju Patnaik Auditorium, Rayagada, Odisha',
       description:
-        'Season 3 brings together filmmakers, singers, folk artists, junior prodigies, YouTubers, and influencers across Odisha.',
+        'Season 3 concluded at Biju Patnaik Auditorium, Rayagada. New registrations, seat bookings, and voting open when the organization announces the next season.',
       registration_fee: 399,
       reg_start: '2026-11-01T00:00',
-      reg_end: '2026-12-31T23:59',
+      reg_end: '2026-12-06T23:59',
       vote_start: '2026-11-01T00:00',
-      vote_end: '2026-12-31T23:59',
+      vote_end: '2026-12-06T23:59',
       results_published: 0,
       is_current: 1,
     },
   ];
 
-  const s1Names = ['Subham Mohanty', 'Priyanka Patnaik', 'Bikash Gouda', 'Sradhanjali Behera', 'Rakesh Sabar', 'Monali Nayak'];
-  const s2Names = ['Aditya Narayan', 'Meera Sabar', 'Chintu Maharana', 'Ipsita Dash', 'Sonali Kadraka', 'Swati Biswal'];
   const season_winners = [];
-  let winId = 1;
-  categories.forEach((cat, idx) => {
-    season_winners.push({
-      id: winId++,
-      season_id: 1,
-      category_id: cat.id,
-      winner_name: s1Names[idx % s1Names.length],
-      vote_count: 420 + ((idx * 37) % 580),
-    });
-    season_winners.push({
-      id: winId++,
-      season_id: 2,
-      category_id: cat.id,
-      winner_name: s2Names[idx % s2Names.length],
-      vote_count: 610 + ((idx * 53) % 740),
-    });
-  });
-
-  const catIdByName = (n) => categories.find((c) => c.name === n)?.id || 1;
-  const participants = [
-    ['Ritesh Kumar Sabar', 'Best Actor', 'RTA-S3-0101', 'Gautam Nagar, Rayagada', 'https://www.youtube.com/'],
-    ['Debaprasad Mohanty', 'Best Actor', 'RTA-S3-0102', 'New Colony, Rayagada', 'https://www.youtube.com/'],
-    ['Snigdha Rani Patro', 'Best Actress', 'RTA-S3-0103', 'Kasturi Nagar, Rayagada', 'https://www.instagram.com/'],
-    ['Abhijit Majhi', 'Best Male Singer', 'RTA-S3-0104', 'Gunupur Road, Rayagada', 'https://www.youtube.com/'],
-    ['Subhalaxmi Tripathy', 'Best Female Singer', 'RTA-S3-0105', 'JK Pur, Rayagada', 'https://www.youtube.com/'],
-    ['Rayagada Vibes (Sagarika)', 'Best Social Media Influencer', 'RTA-S3-0106', 'Station Road, Rayagada', 'https://www.instagram.com/'],
-    ['Koraput & Rayagada Explorer', 'Best YouTuber', 'RTA-S3-0107', 'Majhighariani Mandir Road, Rayagada', 'https://www.youtube.com/'],
-    ['Lakshman Kadraka', 'Best Male Folk Artist', 'RTA-S3-0108', 'Bissamcuttack, Rayagada', 'https://www.youtube.com/'],
-  ].map((p, idx) => ({
-    id: idx + 1,
-    season_id: 3,
-    category_id: catIdByName(p[1]),
-    registration_code: p[2],
-    full_name: p[0],
-    email: `artist${idx + 1}@example.com`,
-    whatsapp: `+91 98610 1122${idx}`,
-    full_address: `${p[3]}, Odisha 765001`,
-    work_link: p[4],
-    work_file_path: '',
-    passport_photo_path: '',
-    payment_status: 'paid',
-    payment_amount: 399,
-    payment_txn_id: `TXN-RTA-SEED-${1001 + idx}`,
-    payment_method: 'UPI',
-    approval_status: 'approved',
-    created_at: '2026-12-01T10:00:00Z',
-  }));
+  const participants = [];
 
   const gallery_images = [
     {
@@ -244,6 +196,7 @@ function createInitialState() {
     seat_sections,
     seats_by_season,
     seat_bookings: [],
+    payment_qr: { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi', updated_at: null },
     otps: {},
     sessions: {},
     nextId: 1000,
@@ -395,6 +348,7 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
       seasons,
       currentSeason,
       categories: state.categories,
+      payment_qr: state.payment_qr || { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi' },
       stats: {
         total_categories: state.categories.length,
         total_seasons: seasons.length,
@@ -402,6 +356,10 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
         current_votes,
       },
     };
+  }
+
+  if (pathname === '/api/payment-qr' && method === 'GET') {
+    return state.payment_qr || { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi' };
   }
 
   // /api/seasons/:id/results
@@ -463,7 +421,7 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
       payment_amount: season.registration_fee,
       payment_txn_id: '',
       payment_method: '',
-      approval_status: 'approved',
+      approval_status: 'pending',
       created_at: new Date().toISOString(),
     };
     state.participants.push(participant);
@@ -475,11 +433,33 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
   if (m && method === 'POST') {
     const p = state.participants.find((x) => x.id === Number(m[1]));
     if (!p) fail('Registration not found.');
-    p.payment_status = 'paid';
-    p.payment_method = data?.payment_method || 'UPI';
-    p.payment_txn_id = `PAY-${Date.now().toString(36).toUpperCase()}`;
+    const ref = String(data?.payer_reference || '').trim();
+    if (!ref || ref.length < 4) fail('Please pay via the official QR code and enter your UPI Transaction ID / UTR.');
+    p.payment_status = 'pending';
+    p.approval_status = 'pending';
+    p.payment_method = data?.payment_method || 'UPI QR';
+    p.payment_txn_id = `${ref} · REF-${Date.now().toString(36).toUpperCase()}`;
     saveState(state);
-    return { participant: p, message: 'Payment confirmed!' };
+    return {
+      participant: p,
+      confirmation_state: 'pending_approval',
+      message: 'Wait a second — payment submitted! Waiting for Admin approval to confirm your registration.',
+    };
+  }
+
+  if (pathname === '/api/registrations/status' && method === 'GET') {
+    const code = String(query.get('code') || '').trim().toUpperCase();
+    const p = state.participants.find((x) => x.registration_code.toUpperCase() === code);
+    if (!p) fail('Registration record not found.');
+    const confirmation_state =
+      p.payment_status === 'paid' && p.approval_status === 'approved'
+        ? 'confirmed'
+        : p.payment_status === 'failed' || p.approval_status === 'rejected'
+          ? 'rejected'
+          : p.payment_txn_id
+            ? 'pending_approval'
+            : 'unpaid';
+    return { confirmation_state, participant: p };
   }
 
   m = pathname.match(/^\/api\/seasons\/(\d+)\/nominees$/);
@@ -615,9 +595,15 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
   m = pathname.match(/^\/api\/seasons\/(\d+)\/seats\/book$/);
   if (m && method === 'POST') {
     const sid = Number(m[1]);
+    const rawSeason = state.seasons.find((s) => s.id === sid);
+    if (!rawSeason || rawSeason.status === 'completed' || !enrichSeason(rawSeason).is_registration_open) {
+      fail('Auditorium seat booking is currently closed. Wait for the next active season.');
+    }
     initSeasonSeats(state.seat_sections, state.seats_by_season, sid);
     const wa = normalizePhone(data.whatsapp);
     if (!/^\+\d{10,15}$/.test(wa)) fail('Please enter a valid 10-digit or +91 WhatsApp number.');
+    const ref = String(data.payer_reference || '').trim();
+    if (!ref || ref.length < 4) fail('Please pay via the official QR code and enter your UPI Transaction ID / UTR.');
     const secMap = new Map(state.seat_sections[sid].map((s) => [s.code, s]));
     const seats = state.seats_by_season[sid];
     const selected = seats.filter((s) => (data.seat_codes || []).includes(s.seat_code));
@@ -643,9 +629,11 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
       seats: displaySeats,
       seat_count: displaySeats.length,
       total_amount: total,
-      payment_method: data.payment_method || 'UPI',
-      payment_txn_id: `PAY-SEAT-${Date.now().toString(36).toUpperCase()}`,
+      payment_method: data.payment_method || 'UPI QR',
+      payment_txn_id: `${ref} · REF-${Date.now().toString(36).toUpperCase()}`,
+      payment_txn_display: `${ref} · REF-${Date.now().toString(36).toUpperCase()}`,
       payment_status: 'paid',
+      approval_state: 'pending_approval',
       created_at: new Date().toISOString(),
     };
     selected.forEach((s) => {
@@ -654,7 +642,10 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     });
     state.seat_bookings.unshift(booking);
     saveState(state);
-    return { booking, message: `Booking Confirmed! Ticket ID: ${booking.booking_code}` };
+    return {
+      booking,
+      message: `Wait a second — payment submitted! Booking ${booking.booking_code} will be confirmed once Admin approves your payment.`,
+    };
   }
 
   m = pathname.match(/^\/api\/seasons\/(\d+)\/seats\/lookup$/);
@@ -663,7 +654,7 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     const q = (query.get('q') || '').trim().toLowerCase();
     const norm = normalizePhone(q);
     const bookings = state.seat_bookings.filter(
-      (b) => b.season_id === sid && b.payment_status === 'paid' && (b.booking_code.toLowerCase() === q || b.whatsapp === norm || b.whatsapp.includes(q))
+      (b) => b.season_id === sid && (b.booking_code.toLowerCase() === q || b.whatsapp === norm || b.whatsapp.includes(q))
     );
     return { bookings };
   }
@@ -838,12 +829,65 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     return { ok: true, message: `Updated seat availability to ${data.status}.` };
   }
 
+  m = pathname.match(/^\/api\/admin\/participants\/(\d+)\/approve-payment$/);
+  if (m && method === 'POST') {
+    const p = state.participants.find((x) => x.id === Number(m[1]));
+    if (!p) fail('Participant not found.');
+    p.payment_status = 'paid';
+    p.approval_status = 'approved';
+    saveState(state);
+    return { ok: true, participant: p, message: `Payment approved & confirmed for ${p.full_name}.` };
+  }
+
+  m = pathname.match(/^\/api\/admin\/participants\/(\d+)\/reject-payment$/);
+  if (m && method === 'POST') {
+    const p = state.participants.find((x) => x.id === Number(m[1]));
+    if (!p) fail('Participant not found.');
+    p.payment_status = 'failed';
+    p.approval_status = 'rejected';
+    saveState(state);
+    return { ok: true, participant: p, message: `Payment rejected for ${p.full_name}.` };
+  }
+
+  if (pathname === '/api/admin/payment-qr' && method === 'POST') {
+    if (!state.payment_qr) state.payment_qr = { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi' };
+    if (data.upi_id !== undefined) state.payment_qr.upi_id = data.upi_id || 'mmetrgda@upi';
+    if (data.qr_image) {
+      if (data.qr_type === 'registration') state.payment_qr.registration_qr_url = data.qr_image;
+      if (data.qr_type === 'seat_booking') state.payment_qr.seat_booking_qr_url = data.qr_image;
+    }
+    state.payment_qr.updated_at = new Date().toISOString();
+    saveState(state);
+    return { ok: true, payment_qr: state.payment_qr, message: 'Official QR code uploaded!' };
+  }
+
+  m = pathname.match(/^\/api\/admin\/payment-qr\/(registration|seat_booking)$/);
+  if (m && method === 'DELETE') {
+    if (!state.payment_qr) state.payment_qr = { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi' };
+    if (m[1] === 'registration') state.payment_qr.registration_qr_url = '';
+    if (m[1] === 'seat_booking') state.payment_qr.seat_booking_qr_url = '';
+    saveState(state);
+    return { ok: true, payment_qr: state.payment_qr };
+  }
+
+  m = pathname.match(/^\/api\/admin\/seat-bookings\/(\d+)\/approve$/);
+  if (m && method === 'POST') {
+    const bid = Number(m[1]);
+    const b = state.seat_bookings.find((x) => x.id === bid);
+    if (!b) fail('Booking not found.');
+    b.payment_status = 'paid';
+    b.approval_state = 'confirmed';
+    saveState(state);
+    return { ok: true, booking: b, message: `Seat booking ${b.booking_code} approved & confirmed!` };
+  }
+
   m = pathname.match(/^\/api\/admin\/seat-bookings\/(\d+)\/cancel$/);
   if (m && method === 'POST') {
     const bid = Number(m[1]);
     const b = state.seat_bookings.find((x) => x.id === bid);
     if (b) {
       b.payment_status = 'cancelled';
+      b.approval_state = 'cancelled';
       (state.seats_by_season[b.season_id] || []).forEach((s) => {
         if (s.booking_id === bid) {
           s.status = 'available';

@@ -27,7 +27,7 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
       .catch(() => {});
   }, []);
 
-  const currentSeason = meta?.current_season || null;
+  const currentSeason = meta?.currentSeason || null;
   const totalCategories = meta?.categories?.length || 42;
   const currentSeasonVotes = (voterHistory || []).filter(
     (h) => currentSeason && h.season_id === currentSeason.id

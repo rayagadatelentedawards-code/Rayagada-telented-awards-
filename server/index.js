@@ -28,7 +28,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.join(__dirname, '..');
 const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads');
 
-for (const sub of ['passports', 'works', 'gallery']) {
+for (const sub of ['passports', 'works', 'gallery', 'qr']) {
   fs.mkdirSync(path.join(UPLOADS_DIR, sub), { recursive: true });
 }
 
@@ -50,6 +50,8 @@ const storage = multer.diskStorage({
       cb(null, path.join(UPLOADS_DIR, 'works'));
     } else if (file.fieldname === 'gallery_image') {
       cb(null, path.join(UPLOADS_DIR, 'gallery'));
+    } else if (file.fieldname === 'qr_image') {
+      cb(null, path.join(UPLOADS_DIR, 'qr'));
     } else {
       cb(null, UPLOADS_DIR);
     }
@@ -134,6 +136,47 @@ app.get('/api/auth/supabase-status', (_req, res) => {
   });
 });
 
+const PENDING_TXN_PREFIX = 'PENDING_APPROVAL|';
+
+function getSqlitePaymentQr() {
+  const row = db.prepare("SELECT value FROM site_settings WHERE key = 'payment_qr'").get();
+  const defaults = { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi', updated_at: null };
+  if (!row) return defaults;
+  try {
+    return { ...defaults, ...JSON.parse(row.value) };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveSqlitePaymentQr(next) {
+  const payload = {
+    registration_qr_url: next.registration_qr_url || '',
+    seat_booking_qr_url: next.seat_booking_qr_url || '',
+    upi_id: String(next.upi_id || 'mmetrgda@upi').trim(),
+    updated_at: new Date().toISOString(),
+  };
+  db.prepare(
+    `INSERT INTO site_settings (key, value) VALUES ('payment_qr', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(JSON.stringify(payload));
+  return payload;
+}
+
+function formatSqliteSeatBooking(b) {
+  const seats = JSON.parse(b.seat_codes_json || '[]');
+  const rawTxn = String(b.payment_txn_id || '');
+  const isPending = b.payment_status !== 'cancelled' && rawTxn.startsWith(PENDING_TXN_PREFIX);
+  const txnDisplay = isPending ? rawTxn.slice(PENDING_TXN_PREFIX.length) : rawTxn;
+  const approval_state =
+    b.payment_status === 'cancelled'
+      ? 'cancelled'
+      : isPending
+        ? 'pending_approval'
+        : 'confirmed';
+  return { ...b, seats, approval_state, payment_txn_display: txnDisplay };
+}
+
 app.get('/api/meta', (_req, res) => {
   const seasons = db
     .prepare('SELECT * FROM seasons ORDER BY season_number DESC')
@@ -174,8 +217,13 @@ app.get('/api/meta', (_req, res) => {
     seasons,
     currentSeason,
     categories,
+    payment_qr: getSqlitePaymentQr(),
     stats,
   });
+});
+
+app.get('/api/payment-qr', (_req, res) => {
+  res.json(getSqlitePaymentQr());
 });
 
 app.get('/api/seasons/:id/results', (req, res) => {
@@ -288,7 +336,7 @@ app.post(
             season_id, category_id, registration_code, full_name, email, whatsapp,
             full_address, work_link, work_file_path, passport_photo_path,
             payment_status, payment_amount, approval_status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'approved')`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'pending')`
         )
         .run(
           season.id,
@@ -327,7 +375,7 @@ app.post(
 
 app.post('/api/registrations/:id/pay', (req, res) => {
   const id = Number(req.params.id);
-  const { payment_method = 'UPI', payer_reference = '' } = req.body || {};
+  const { payment_method = 'UPI QR', payer_reference = '' } = req.body || {};
 
   const participant = db
     .prepare(
@@ -343,24 +391,24 @@ app.post('/api/registrations/:id/pay', (req, res) => {
   if (!participant) {
     return res.status(404).json({ error: 'Registration record not found.' });
   }
-  if (participant.payment_status === 'paid') {
-    return res.json({ participant, message: 'Registration fee already paid.' });
+  if (participant.payment_status === 'paid' && participant.approval_status === 'approved') {
+    return res.json({ participant, confirmation_state: 'confirmed', message: 'Payment approved! Registration is confirmed.' });
+  }
+  const cleanRef = String(payer_reference || '').trim();
+  if (!cleanRef || cleanRef.length < 4) {
+    return res.status(400).json({ error: 'Please pay via the official QR code and enter your valid UPI Transaction ID / UTR number.' });
   }
 
-  const txnId = `PAY-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const txnId = `${cleanRef} · REF-${Date.now().toString(36).toUpperCase()}`;
   db.prepare(
     `UPDATE participants
-     SET payment_status = 'paid',
+     SET payment_status = 'pending',
+         approval_status = 'pending',
          payment_amount = ?,
          payment_txn_id = ?,
          payment_method = ?
      WHERE id = ?`
-  ).run(
-    participant.registration_fee,
-    payer_reference.trim() ? `${txnId} (${payer_reference.trim()})` : txnId,
-    payment_method,
-    id
-  );
+  ).run(participant.registration_fee, txnId, payment_method || 'UPI QR', id);
 
   const updated = db
     .prepare(
@@ -374,8 +422,33 @@ app.post('/api/registrations/:id/pay', (req, res) => {
 
   res.json({
     participant: updated,
-    message: 'Payment confirmed! Your Rayagada Talented Awards registration is complete.',
+    confirmation_state: 'pending_approval',
+    message: 'Wait a second — payment submitted! Waiting for Administrator approval to confirm your registration.',
   });
+});
+
+app.get('/api/registrations/status', (req, res) => {
+  const code = String(req.query.code || '').trim().toUpperCase();
+  if (!code) return res.status(400).json({ error: 'Registration code is required.' });
+  const p = db
+    .prepare(
+      `SELECT p.*, c.name AS category_name, s.title AS season_title, s.season_number
+       FROM participants p
+       JOIN categories c ON c.id = p.category_id
+       JOIN seasons s ON s.id = p.season_id
+       WHERE UPPER(p.registration_code) = ?`
+    )
+    .get(code);
+  if (!p) return res.status(404).json({ error: 'Registration record not found.' });
+  const confirmation_state =
+    p.payment_status === 'paid' && p.approval_status === 'approved'
+      ? 'confirmed'
+      : p.payment_status === 'failed' || p.approval_status === 'rejected'
+        ? 'rejected'
+        : p.payment_txn_id
+          ? 'pending_approval'
+          : 'unpaid';
+  res.json({ confirmation_state, participant: p });
 });
 
 // Public nominee listing for a season
@@ -821,6 +894,53 @@ app.patch('/api/admin/participants/:id/status', requireAdmin, (req, res) => {
   res.json({ ok: true, approval_status });
 });
 
+app.post('/api/admin/participants/:id/approve-payment', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM participants WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Participant not found.' });
+  const txn = existing.payment_txn_id || `ADMIN-APPROVED-${Date.now().toString(36).toUpperCase()}`;
+  db.prepare("UPDATE participants SET payment_status = 'paid', approval_status = 'approved', payment_txn_id = ? WHERE id = ?").run(txn, id);
+  const updated = db.prepare('SELECT * FROM participants WHERE id = ?').get(id);
+  res.json({ ok: true, participant: updated, message: `Payment approved & registration confirmed for ${updated.full_name}.` });
+});
+
+app.post('/api/admin/participants/:id/reject-payment', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM participants WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Participant not found.' });
+  db.prepare("UPDATE participants SET payment_status = 'failed', approval_status = 'rejected' WHERE id = ?").run(id);
+  const updated = db.prepare('SELECT * FROM participants WHERE id = ?').get(id);
+  res.json({ ok: true, participant: updated, message: `Payment rejected for ${updated.full_name}.` });
+});
+
+app.post('/api/admin/payment-qr', requireAdmin, upload.single('qr_image'), (req, res) => {
+  const current = getSqlitePaymentQr();
+  const next = { ...current };
+  if (req.body?.upi_id !== undefined) {
+    next.upi_id = String(req.body.upi_id || '').trim() || 'mmetrgda@upi';
+  }
+  if (req.file) {
+    const qrType = req.body?.qr_type;
+    const url = `/uploads/qr/${req.file.filename}`;
+    if (qrType === 'registration') next.registration_qr_url = url;
+    else if (qrType === 'seat_booking') next.seat_booking_qr_url = url;
+    else return res.status(400).json({ error: 'Invalid qr_type.' });
+  }
+  const saved = saveSqlitePaymentQr(next);
+  res.json({ ok: true, payment_qr: saved, message: req.file ? 'Official QR code uploaded!' : 'Payment details updated.' });
+});
+
+app.delete('/api/admin/payment-qr/:qrType', requireAdmin, (req, res) => {
+  const qrType = req.params.qrType;
+  const current = getSqlitePaymentQr();
+  const next = { ...current };
+  if (qrType === 'registration') next.registration_qr_url = '';
+  else if (qrType === 'seat_booking') next.seat_booking_qr_url = '';
+  else return res.status(400).json({ error: 'Invalid qr_type.' });
+  const saved = saveSqlitePaymentQr(next);
+  res.json({ ok: true, payment_qr: saved });
+});
+
 app.post('/api/admin/seasons/:id/finalize-winners', requireAdmin, (req, res) => {
   const seasonId = Number(req.params.id);
   const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(seasonId);
@@ -947,8 +1067,8 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
   const seasonId = Number(req.params.id);
   const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(seasonId);
   if (!season) return res.status(404).json({ error: 'Season not found.' });
-  if (season.status === 'completed' && !season.is_current) {
-    return res.status(403).json({ error: 'Seat booking is closed for archived seasons.' });
+  if (season.status === 'completed' || getWindowState(season.reg_start, season.reg_end) !== 'open') {
+    return res.status(403).json({ error: 'Auditorium seat booking is currently closed. Wait for the next active season.' });
   }
 
   const {
@@ -956,7 +1076,7 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
     booker_name,
     whatsapp,
     email = '',
-    payment_method = 'UPI',
+    payment_method = 'UPI QR',
     payer_reference = '',
   } = req.body || {};
 
@@ -973,6 +1093,10 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
   const normalizedWa = normalizePhone(whatsapp);
   if (!isValidPhone(normalizedWa)) {
     return res.status(400).json({ error: 'Please enter a valid 10-digit or +91 WhatsApp number.' });
+  }
+  const cleanRef = String(payer_reference || '').trim();
+  if (!cleanRef || cleanRef.length < 4) {
+    return res.status(400).json({ error: 'Please pay via the official QR code and enter your UPI Transaction ID / UTR number.' });
   }
 
   ensureSeatsForSeason(seasonId);
@@ -1007,9 +1131,7 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
 
     const totalAmount = selectedRows.reduce((sum, s) => sum + Number(s.price), 0);
     const bookingCode = `SEAT-S${season.season_number}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const txnId = `PAY-SEAT-${Date.now().toString(36).toUpperCase()}${
-      String(payer_reference || '').trim() ? ` (${String(payer_reference).trim()})` : ''
-    }`;
+    const txnId = `${PENDING_TXN_PREFIX}${cleanRef} · REF-${Date.now().toString(36).toUpperCase()}`;
 
     const displaySeats = selectedRows.map((s) => ({
       seat_code: s.seat_code,
@@ -1050,8 +1172,8 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
 
     const booking = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
     res.status(201).json({
-      booking: { ...booking, seats: displaySeats },
-      message: `Booking Confirmed! ${displaySeats.length} seat(s) reserved for ${booking.booker_name} (${normalizedWa}). Booking ID: ${bookingCode}`,
+      booking: formatSqliteSeatBooking(booking),
+      message: `Wait a second — payment submitted for ${displaySeats.length} seat(s)! Your booking (${bookingCode}) will be confirmed once Admin approves your payment.`,
     });
   } catch (err) {
     try {
@@ -1072,16 +1194,13 @@ app.get('/api/seasons/:id/seats/lookup', (req, res) => {
   const rows = db
     .prepare(
       `SELECT * FROM seat_bookings
-       WHERE season_id = ? AND payment_status = 'paid'
+       WHERE season_id = ?
          AND (UPPER(booking_code) = UPPER(?) OR whatsapp = ? OR whatsapp LIKE ?)
        ORDER BY created_at DESC`
     )
     .all(seasonId, q, normalizedPhone, `%${q}%`);
 
-  const bookings = rows.map((b) => ({
-    ...b,
-    seats: JSON.parse(b.seat_codes_json || '[]'),
-  }));
+  const bookings = rows.map(formatSqliteSeatBooking);
   res.json({ bookings });
 });
 
@@ -1099,9 +1218,32 @@ app.get('/api/admin/seasons/:id/seats', requireAdmin, (req, res) => {
   const bookings = db
     .prepare('SELECT * FROM seat_bookings WHERE season_id = ? ORDER BY created_at DESC')
     .all(seasonId)
-    .map((b) => ({ ...b, seats: JSON.parse(b.seat_codes_json || '[]') }));
+    .map(formatSqliteSeatBooking);
 
   res.json({ sections, seats, bookings });
+});
+
+app.post('/api/admin/seat-bookings/:id/approve', requireAdmin, (req, res) => {
+  const bookingId = Number(req.params.id);
+  const booking = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
+  if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+  if (booking.payment_status === 'cancelled') {
+    return res.status(400).json({ error: 'Cannot approve a cancelled booking.' });
+  }
+  const rawTxn = String(booking.payment_txn_id || '');
+  const cleanTxn = rawTxn.startsWith(PENDING_TXN_PREFIX)
+    ? rawTxn.slice(PENDING_TXN_PREFIX.length)
+    : rawTxn;
+  db.prepare("UPDATE seat_bookings SET payment_status = 'paid', payment_txn_id = ? WHERE id = ?").run(
+    cleanTxn || `CONFIRMED-${Date.now().toString(36).toUpperCase()}`,
+    bookingId
+  );
+  const updated = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
+  res.json({
+    ok: true,
+    booking: formatSqliteSeatBooking(updated),
+    message: `Seat booking ${updated.booking_code} payment approved & confirmed!`,
+  });
 });
 
 app.patch('/api/admin/seats/section-price', requireAdmin, (req, res) => {

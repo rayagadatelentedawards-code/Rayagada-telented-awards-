@@ -371,7 +371,9 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
             ) : groupedNominees.length === 0 ? (
               <div className="card" style={{ textAlign: 'center', padding: 36 }}>
                 <p style={{ color: 'var(--text-muted)', margin: 0 }}>
-                  No approved nominees match your filter yet. Participants who register and complete payment appear here automatically.
+                  {activeSeason?.status === 'completed' || !activeSeason?.is_voting_open
+                    ? 'Voting is currently closed (Time Is Off). Nominees appear here once the organization creates an active season and approves paid registrations.'
+                    : 'No approved nominees match your filter yet. Participants who pay via Admin QR and receive Admin approval appear here automatically.'}
                 </p>
               </div>
             ) : (

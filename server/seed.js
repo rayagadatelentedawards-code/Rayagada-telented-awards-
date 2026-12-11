@@ -67,7 +67,7 @@ export function seedDatabase() {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    // Season 1 (Completed)
+    // Season 1 (Completed · Gallery Only)
     const s1 = insertSeason.run(
       1,
       'Rayagada Talented Awards — Season 1',
@@ -81,11 +81,11 @@ export function seedDatabase() {
       '2024-11-30T23:59',
       '2024-10-15T00:00',
       '2024-11-30T23:59',
-      1,
+      0,
       0
     );
 
-    // Season 2 (Completed)
+    // Season 2 (Completed · Gallery Only)
     const s2 = insertSeason.run(
       2,
       'Rayagada Talented Awards — Season 2',
@@ -99,30 +99,28 @@ export function seedDatabase() {
       '2025-11-30T23:59',
       '2025-10-15T00:00',
       '2025-11-30T23:59',
-      1,
+      0,
       0
     );
 
-    // Season 3 (Upcoming / Current Active Season - Event Date Dec 6, 2026)
+    // Season 3 (Completed · Time Is Off · Gallery Only)
     const s3 = insertSeason.run(
       3,
       'Rayagada Talented Awards — Season 3',
       'Grand Annual Edition · Celebrating 42 Talent Categories',
-      'upcoming',
+      'completed',
       '2026-12-06',
       'Biju Patnaik Auditorium, Rayagada, Odisha',
-      'Season 3 brings together filmmakers, singers, folk artists, junior prodigies, YouTubers, and influencers from across Odisha. Online registration and public voting run strictly within the official window configured by Maa Majhighariani Entertainment Trust.',
+      'Season 3 concluded at Biju Patnaik Auditorium, Rayagada with memorable folk, classical, and creative showcases. New registrations, seat bookings, and voting open when the organization announces the next season.',
       399,
       '2026-11-01T00:00',
-      '2026-12-31T23:59',
+      '2026-12-06T23:59',
       '2026-11-01T00:00',
-      '2026-12-31T23:59',
+      '2026-12-06T23:59',
       0,
       1
     );
 
-    seedPastWinners(Number(s1.lastInsertRowid), Number(s2.lastInsertRowid));
-    seedSeason3SampleParticipants(Number(s3.lastInsertRowid));
     seedGallery(Number(s1.lastInsertRowid), Number(s2.lastInsertRowid), Number(s3.lastInsertRowid));
   }
 

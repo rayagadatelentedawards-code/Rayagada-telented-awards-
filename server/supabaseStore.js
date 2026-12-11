@@ -20,6 +20,69 @@ export function createSupabaseStore() {
 
   let schemaReady = false;
   let adminUserSynced = false;
+  let cachedQrConfig = null;
+  const QR_CONFIG_PATH = 'qr/payment-qr-settings.json';
+  const PENDING_TXN_PREFIX = 'PENDING_APPROVAL|';
+
+  async function getPaymentQrConfig() {
+    if (cachedQrConfig) return cachedQrConfig;
+    const defaults = {
+      registration_qr_url: '',
+      seat_booking_qr_url: '',
+      upi_id: 'mmetrgda@upi',
+      updated_at: null,
+    };
+    try {
+      const { data, error } = await sb.storage.from(BUCKET).download(QR_CONFIG_PATH);
+      if (error || !data) {
+        cachedQrConfig = defaults;
+        return defaults;
+      }
+      const parsed = JSON.parse(await data.text());
+      cachedQrConfig = { ...defaults, ...parsed };
+      return cachedQrConfig;
+    } catch {
+      cachedQrConfig = defaults;
+      return defaults;
+    }
+  }
+
+  async function savePaymentQrConfig(nextConfig) {
+    const payload = {
+      registration_qr_url: nextConfig.registration_qr_url || '',
+      seat_booking_qr_url: nextConfig.seat_booking_qr_url || '',
+      upi_id: String(nextConfig.upi_id || 'mmetrgda@upi').trim(),
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await sb.storage
+      .from(BUCKET)
+      .upload(QR_CONFIG_PATH, Buffer.from(JSON.stringify(payload, null, 2)), {
+        contentType: 'application/json',
+        upsert: true,
+      });
+    if (error) throw new Error(`Could not save QR settings: ${error.message}`);
+    cachedQrConfig = payload;
+    return payload;
+  }
+
+  function formatSeatBooking(b, parsedSeats = null) {
+    const seats = parsedSeats || JSON.parse(b.seat_codes_json || '[]');
+    const rawTxn = String(b.payment_txn_id || '');
+    const isPending = b.payment_status !== 'cancelled' && rawTxn.startsWith(PENDING_TXN_PREFIX);
+    const txnDisplay = isPending ? rawTxn.slice(PENDING_TXN_PREFIX.length) : rawTxn;
+    const approval_state =
+      b.payment_status === 'cancelled'
+        ? 'cancelled'
+        : isPending
+          ? 'pending_approval'
+          : 'confirmed';
+    return {
+      ...b,
+      seats,
+      approval_state,
+      payment_txn_display: txnDisplay,
+    };
+  }
 
   async function ensureAdminAuthUser() {
     if (adminUserSynced) return;
@@ -168,7 +231,7 @@ export function createSupabaseStore() {
             reg_end: '2024-11-30T23:59',
             vote_start: '2024-10-15T00:00',
             vote_end: '2024-11-30T23:59',
-            results_published: 1,
+            results_published: 0,
             is_current: 0,
           },
           {
@@ -185,23 +248,23 @@ export function createSupabaseStore() {
             reg_end: '2025-11-30T23:59',
             vote_start: '2025-10-15T00:00',
             vote_end: '2025-11-30T23:59',
-            results_published: 1,
+            results_published: 0,
             is_current: 0,
           },
           {
             season_number: 3,
             title: 'Rayagada Talented Awards — Season 3',
             subtitle: 'Grand Annual Edition · Celebrating 42 Talent Categories',
-            status: 'upcoming',
+            status: 'completed',
             event_date: '2026-12-06',
             venue: 'Biju Patnaik Auditorium, Rayagada, Odisha',
             description:
-              'Season 3 brings together filmmakers, singers, folk artists, junior prodigies, YouTubers, and influencers from across Odisha.',
+              'Season 3 concluded at Biju Patnaik Auditorium, Rayagada with memorable folk, classical, and creative showcases. New registrations, seat bookings, and voting open when the organization announces the next season.',
             registration_fee: 399,
             reg_start: '2026-11-01T00:00',
-            reg_end: '2026-12-31T23:59',
+            reg_end: '2026-12-06T23:59',
             vote_start: '2026-11-01T00:00',
-            vote_end: '2026-12-31T23:59',
+            vote_end: '2026-12-06T23:59',
             results_published: 0,
             is_current: 1,
           },
@@ -212,43 +275,6 @@ export function createSupabaseStore() {
       const s1 = insertedSeasons.find((s) => s.season_number === 1);
       const s2 = insertedSeasons.find((s) => s.season_number === 2);
       const s3 = insertedSeasons.find((s) => s.season_number === 3);
-
-      const { data: cats } = await sb.from('categories').select('*').order('sort_order');
-      const s1Names = ['Subham Mohanty', 'Priyanka Patnaik', 'Bikash Gouda', 'Sradhanjali Behera', 'Rakesh Sabar', 'Monali Nayak'];
-      const s2Names = ['Aditya Narayan', 'Meera Sabar', 'Chintu Maharana', 'Ipsita Dash', 'Sonali Kadraka', 'Swati Biswal'];
-      const winnerRows = [];
-      cats.forEach((cat, idx) => {
-        winnerRows.push({ season_id: s1.id, category_id: cat.id, winner_name: s1Names[idx % s1Names.length], vote_count: 420 + ((idx * 37) % 580) });
-        winnerRows.push({ season_id: s2.id, category_id: cat.id, winner_name: s2Names[idx % s2Names.length], vote_count: 610 + ((idx * 53) % 740) });
-      });
-      await sb.from('season_winners').insert(winnerRows);
-
-      const catMap = new Map(cats.map((c) => [c.name, c.id]));
-      const nominees = [
-        ['Ritesh Kumar Sabar', 'Best Actor', 'ritesh.sabar@example.com', '+91 98610 11223', 'Gautam Nagar, Rayagada, Odisha 765001', 'https://www.youtube.com/'],
-        ['Debaprasad Mohanty', 'Best Actor', 'debaprasad.m@example.com', '+91 98610 22334', 'New Colony, Rayagada, Odisha 765001', 'https://www.youtube.com/'],
-        ['Snigdha Rani Patro', 'Best Actress', 'snigdha.patro@example.com', '+91 98610 33445', 'Kasturi Nagar 2nd Line, Rayagada, Odisha 765001', 'https://www.instagram.com/'],
-        ['Abhijit Majhi', 'Best Male Singer', 'abhijit.majhi@example.com', '+91 98610 44556', 'Gunupur Road, Rayagada, Odisha 765022', 'https://www.youtube.com/'],
-        ['Subhalaxmi Tripathy', 'Best Female Singer', 'subhalaxmi.t@example.com', '+91 98610 55667', 'JK Pur, Rayagada, Odisha 765017', 'https://www.youtube.com/'],
-        ['Rayagada Vibes (Sagarika)', 'Best Social Media Influencer', 'sagarika.vibes@example.com', '+91 98610 66778', 'Station Road, Rayagada, Odisha 765001', 'https://www.instagram.com/'],
-        ['Koraput & Rayagada Explorer', 'Best YouTuber', 'explorer.rgda@example.com', '+91 98610 77889', 'Majhighariani Mandir Road, Rayagada, Odisha 765001', 'https://www.youtube.com/'],
-        ['Lakshman Kadraka', 'Best Male Folk Artist', 'lakshman.folk@example.com', '+91 98610 88990', 'Bissamcuttack, Rayagada, Odisha 765019', 'https://www.youtube.com/'],
-      ].map((n, idx) => ({
-        season_id: s3.id,
-        category_id: catMap.get(n[1]),
-        registration_code: `RTA-S3-${String(idx + 101).padStart(4, '0')}`,
-        full_name: n[0],
-        email: n[2],
-        whatsapp: n[3],
-        full_address: n[4],
-        work_link: n[5],
-        payment_status: 'paid',
-        payment_amount: 399,
-        payment_txn_id: `TXN-RTA-SEED-${1001 + idx}`,
-        payment_method: 'UPI',
-        approval_status: 'approved',
-      }));
-      await sb.from('participants').insert(nominees);
 
       const galRows = [
         { season_id: s2.id, title: 'Founder Address — Santosh Kumar Bacha (Supreet)', caption: 'Managing Trustee & Founder addressing artists and dignitaries at Rayagada Talented Awards.', tag: 'Leadership', image_path: '/assets/founder.jpg' },
@@ -263,7 +289,6 @@ export function createSupabaseStore() {
         })),
       ];
       await sb.from('gallery_images').insert(galRows);
-      await ensureSeatsForSeason(s3.id);
     }
 
     await ensureAdminAuthUser();
@@ -369,9 +394,10 @@ export function createSupabaseStore() {
     getSupabaseAuthStatus,
 
     async getMeta() {
-      const [{ data: seasons }, { data: categories }] = await Promise.all([
+      const [{ data: seasons }, { data: categories }, paymentQr] = await Promise.all([
         sb.from('seasons').select('*').order('season_number', { ascending: false }),
         sb.from('categories').select('*').order('sort_order', { ascending: true }),
+        getPaymentQrConfig(),
       ]);
       const enriched = (seasons || []).map(enrichSeason);
       const currentSeason = enriched.find((s) => s.is_current === 1) || enriched[0] || null;
@@ -408,6 +434,7 @@ export function createSupabaseStore() {
         seasons: enriched,
         currentSeason,
         categories: categories || [],
+        payment_qr: paymentQr,
         stats: {
           total_categories: (categories || []).length,
           total_seasons: enriched.length,
@@ -500,7 +527,7 @@ export function createSupabaseStore() {
           passport_photo_path: passportPath,
           payment_status: 'pending',
           payment_amount: season.registration_fee,
-          approval_status: 'approved',
+          approval_status: 'pending',
         })
         .select()
         .single();
@@ -516,36 +543,44 @@ export function createSupabaseStore() {
             season_number: season.season_number,
           },
           fee_required: season.registration_fee,
-          message: 'Details saved. Complete the fixed registration fee payment to finalize registration.',
+          message: 'Details saved. Scan the official registration QR code to pay and submit for Admin approval.',
         },
       };
     },
 
-    async payRegistration(id, { payment_method = 'UPI', payer_reference = '' }) {
+    async payRegistration(id, { payment_method = 'UPI QR', payer_reference = '' }) {
       const { data: p } = await sb.from('participants').select('*').eq('id', id).maybeSingle();
       if (!p) return { status: 404, error: 'Registration record not found.' };
       const [{ data: season }, { data: category }] = await Promise.all([
         sb.from('seasons').select('*').eq('id', p.season_id).single(),
         sb.from('categories').select('*').eq('id', p.category_id).single(),
       ]);
-      if (p.payment_status === 'paid') {
+      if (p.payment_status === 'paid' && p.approval_status === 'approved') {
         return {
           status: 200,
           data: {
             participant: { ...p, category_name: category.name, season_title: season.title, season_number: season.season_number },
-            message: 'Registration fee already paid.',
+            confirmation_state: 'confirmed',
+            message: 'Payment approved! Your Rayagada Talented Awards registration is confirmed.',
           },
         };
       }
-      const txnId = `PAY-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-      const fullTxn = payer_reference.trim() ? `${txnId} (${payer_reference.trim()})` : txnId;
+      const cleanRef = String(payer_reference || '').trim();
+      if (!cleanRef || cleanRef.length < 4) {
+        return {
+          status: 400,
+          error: 'Please pay using the official QR code and enter your valid UPI Transaction ID / UTR number.',
+        };
+      }
+      const txnId = `${cleanRef} · REF-${Date.now().toString(36).toUpperCase()}`;
       const { data: updated, error } = await sb
         .from('participants')
         .update({
-          payment_status: 'paid',
+          payment_status: 'pending',
+          approval_status: 'pending',
           payment_amount: season.registration_fee,
-          payment_txn_id: fullTxn,
-          payment_method,
+          payment_txn_id: txnId,
+          payment_method: payment_method || 'UPI QR',
         })
         .eq('id', id)
         .select()
@@ -555,7 +590,43 @@ export function createSupabaseStore() {
         status: 200,
         data: {
           participant: { ...updated, category_name: category.name, season_title: season.title, season_number: season.season_number },
-          message: 'Payment confirmed! Your Rayagada Talented Awards registration is complete.',
+          confirmation_state: 'pending_approval',
+          message: 'Wait a second — payment submitted! Waiting for Administrator approval to confirm your registration.',
+        },
+      };
+    },
+
+    async getRegistrationStatus(code) {
+      const clean = String(code || '').trim().toUpperCase();
+      if (!clean) return { status: 400, error: 'Registration code is required.' };
+      const { data: p } = await sb
+        .from('participants')
+        .select('*')
+        .eq('registration_code', clean)
+        .maybeSingle();
+      if (!p) return { status: 404, error: 'Registration record not found.' };
+      const [{ data: season }, { data: category }] = await Promise.all([
+        sb.from('seasons').select('title, season_number').eq('id', p.season_id).single(),
+        sb.from('categories').select('name').eq('id', p.category_id).single(),
+      ]);
+      const confirmation_state =
+        p.payment_status === 'paid' && p.approval_status === 'approved'
+          ? 'confirmed'
+          : p.payment_status === 'failed' || p.approval_status === 'rejected'
+            ? 'rejected'
+            : p.payment_txn_id
+              ? 'pending_approval'
+              : 'unpaid';
+      return {
+        status: 200,
+        data: {
+          confirmation_state,
+          participant: {
+            ...p,
+            category_name: category?.name || '',
+            season_title: season?.title || '',
+            season_number: season?.season_number || '',
+          },
         },
       };
     },
@@ -964,6 +1035,75 @@ export function createSupabaseStore() {
       return { ok: true, approval_status };
     },
 
+    async reviewParticipantPayment(id, approve) {
+      const { data: p } = await sb.from('participants').select('*').eq('id', id).maybeSingle();
+      if (!p) return { status: 404, error: 'Participant not found.' };
+      const patch = approve
+        ? {
+            payment_status: 'paid',
+            approval_status: 'approved',
+            payment_txn_id: p.payment_txn_id || `ADMIN-APPROVED-${Date.now().toString(36).toUpperCase()}`,
+          }
+        : {
+            payment_status: 'failed',
+            approval_status: 'rejected',
+          };
+      const { data: updated, error } = await sb
+        .from('participants')
+        .update(patch)
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) return { status: 500, error: error.message };
+      return {
+        status: 200,
+        data: {
+          ok: true,
+          participant: updated,
+          message: approve
+            ? `Payment approved & registration confirmed for ${updated.full_name} (${updated.registration_code}).`
+            : `Payment rejected for ${updated.full_name}.`,
+        },
+      };
+    },
+
+    async getPaymentQr() {
+      return await getPaymentQrConfig();
+    },
+
+    async uploadPaymentQr({ qr_type, upi_id }, file) {
+      const current = await getPaymentQrConfig();
+      const next = { ...current };
+      if (upi_id !== undefined) {
+        next.upi_id = String(upi_id || '').trim() || 'mmetrgda@upi';
+      }
+      if (file) {
+        const url = await uploadFile(file, 'qr');
+        if (qr_type === 'registration') next.registration_qr_url = url;
+        else if (qr_type === 'seat_booking') next.seat_booking_qr_url = url;
+        else return { status: 400, error: 'Invalid qr_type (use registration or seat_booking).' };
+      }
+      const saved = await savePaymentQrConfig(next);
+      return {
+        status: 200,
+        data: {
+          ok: true,
+          payment_qr: saved,
+          message: file ? 'Official QR code image uploaded and published!' : 'Payment UPI details updated.',
+        },
+      };
+    },
+
+    async clearPaymentQr(qr_type) {
+      const current = await getPaymentQrConfig();
+      const next = { ...current };
+      if (qr_type === 'registration') next.registration_qr_url = '';
+      else if (qr_type === 'seat_booking') next.seat_booking_qr_url = '';
+      else return { status: 400, error: 'Invalid qr_type.' };
+      const saved = await savePaymentQrConfig(next);
+      return { status: 200, data: { ok: true, payment_qr: saved, message: 'QR code removed.' } };
+    },
+
     async finalizeSeasonWinners(seasonId) {
       const { data: season } = await sb.from('seasons').select('*').eq('id', seasonId).maybeSingle();
       if (!season) return { status: 404, error: 'Season not found.' };
@@ -1062,14 +1202,21 @@ export function createSupabaseStore() {
     async bookSeats(seasonId, body) {
       const { data: season } = await sb.from('seasons').select('*').eq('id', seasonId).maybeSingle();
       if (!season) return { status: 404, error: 'Season not found.' };
-      if (season.status === 'completed' && !season.is_current) {
-        return { status: 403, error: 'Seat booking is closed for archived seasons.' };
+      if (season.status === 'completed' || getWindowState(season.reg_start, season.reg_end) !== 'open') {
+        return { status: 403, error: 'Auditorium seat booking is currently closed. Wait for the next active season.' };
       }
 
       const uniqueCodes = [...new Set((body.seat_codes || []).map((c) => String(c).trim()))];
       const normalizedWa = normalizePhone(body.whatsapp);
       if (!isValidPhone(normalizedWa)) {
         return { status: 400, error: 'Please enter a valid 10-digit or +91 WhatsApp number.' };
+      }
+      const ref = String(body.payer_reference || '').trim();
+      if (!ref || ref.length < 4) {
+        return {
+          status: 400,
+          error: 'Please pay via the official seat booking QR code and enter your UPI Transaction ID / UTR number.',
+        };
       }
 
       await ensureSeatsForSeason(seasonId);
@@ -1100,8 +1247,7 @@ export function createSupabaseStore() {
       });
       const totalAmount = displaySeats.reduce((sum, s) => sum + Number(s.price), 0);
       const bookingCode = `SEAT-S${season.season_number}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const ref = String(body.payer_reference || '').trim();
-      const txnId = `PAY-SEAT-${Date.now().toString(36).toUpperCase()}${ref ? ` (${ref})` : ''}`;
+      const txnId = `${PENDING_TXN_PREFIX}${ref} · REF-${Date.now().toString(36).toUpperCase()}`;
 
       const { data: booking, error: bErr } = await sb
         .from('seat_bookings')
@@ -1114,7 +1260,7 @@ export function createSupabaseStore() {
           seat_codes_json: JSON.stringify(displaySeats),
           seat_count: displaySeats.length,
           total_amount: totalAmount,
-          payment_method: body.payment_method || 'UPI',
+          payment_method: body.payment_method || 'UPI QR',
           payment_txn_id: txnId,
           payment_status: 'paid',
         })
@@ -1139,8 +1285,8 @@ export function createSupabaseStore() {
       return {
         status: 201,
         data: {
-          booking: { ...booking, seats: displaySeats },
-          message: `Booking Confirmed! ${displaySeats.length} seat(s) reserved for ${booking.booker_name} (${normalizedWa}). Booking ID: ${bookingCode}`,
+          booking: formatSeatBooking(booking, displaySeats),
+          message: `Wait a second — payment submitted for ${displaySeats.length} seat(s)! Your booking (${bookingCode}) will be confirmed once Admin approves your payment.`,
         },
       };
     },
@@ -1153,7 +1299,6 @@ export function createSupabaseStore() {
         .from('seat_bookings')
         .select('*')
         .eq('season_id', seasonId)
-        .eq('payment_status', 'paid')
         .order('created_at', { ascending: false });
 
       const matched = (rows || []).filter(
@@ -1162,7 +1307,7 @@ export function createSupabaseStore() {
           b.whatsapp === norm ||
           b.whatsapp.includes(clean)
       );
-      return { bookings: matched.map((b) => ({ ...b, seats: JSON.parse(b.seat_codes_json || '[]') })) };
+      return { bookings: matched.map((b) => formatSeatBooking(b)) };
     },
 
     async getAdminSeats(seasonId) {
@@ -1175,7 +1320,7 @@ export function createSupabaseStore() {
       return {
         sections: sections || [],
         seats: seats || [],
-        bookings: (bookings || []).map((b) => ({ ...b, seats: JSON.parse(b.seat_codes_json || '[]') })),
+        bookings: (bookings || []).map((b) => formatSeatBooking(b)),
       };
     },
 
@@ -1197,12 +1342,39 @@ export function createSupabaseStore() {
       return { ok: true, message: `Updated seat availability to ${status}.` };
     },
 
+    async approveSeatBooking(bookingId) {
+      const { data: booking } = await sb.from('seat_bookings').select('*').eq('id', bookingId).maybeSingle();
+      if (!booking) return { status: 404, error: 'Booking not found.' };
+      if (booking.payment_status === 'cancelled') {
+        return { status: 400, error: 'Cannot approve a cancelled seat booking.' };
+      }
+      const rawTxn = String(booking.payment_txn_id || '');
+      const cleanTxn = rawTxn.startsWith(PENDING_TXN_PREFIX)
+        ? rawTxn.slice(PENDING_TXN_PREFIX.length)
+        : rawTxn;
+      const { data: updated, error } = await sb
+        .from('seat_bookings')
+        .update({ payment_status: 'paid', payment_txn_id: cleanTxn || `CONFIRMED-${Date.now().toString(36).toUpperCase()}` })
+        .eq('id', bookingId)
+        .select()
+        .single();
+      if (error) return { status: 500, error: error.message };
+      return {
+        status: 200,
+        data: {
+          ok: true,
+          booking: formatSeatBooking(updated),
+          message: `Seat booking ${updated.booking_code} payment approved & confirmed!`,
+        },
+      };
+    },
+
     async cancelSeatBooking(bookingId) {
       const { data: booking } = await sb.from('seat_bookings').select('*').eq('id', bookingId).maybeSingle();
       if (!booking) return { status: 404, error: 'Booking not found.' };
       await sb.from('seats').update({ status: 'available', booking_id: null }).eq('booking_id', bookingId);
       await sb.from('seat_bookings').update({ payment_status: 'cancelled' }).eq('id', bookingId);
-      return { status: 200, data: { ok: true, message: `Booking ${booking.booking_code} cancelled and seats released.` } };
+      return { status: 200, data: { ok: true, message: `Booking ${booking.booking_code} rejected/cancelled and seats released.` } };
     },
   };
 }

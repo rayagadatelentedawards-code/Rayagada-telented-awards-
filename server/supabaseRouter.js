@@ -93,6 +93,16 @@ export function createSupabaseRouter(store, upload) {
     res.status(result.status).json(result.data);
   }));
 
+  router.get('/api/registrations/status', asyncWrap(async (req, res) => {
+    const result = await store.getRegistrationStatus(req.query.code);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.get('/api/payment-qr', asyncWrap(async (_req, res) => {
+    res.json(await store.getPaymentQr());
+  }));
+
   router.get('/api/seasons/:id/nominees', asyncWrap(async (req, res) => {
     const categoryId = req.query.category_id ? Number(req.query.category_id) : null;
     res.json(await store.getSeasonNominees(Number(req.params.id), categoryId));
@@ -208,6 +218,30 @@ export function createSupabaseRouter(store, upload) {
     res.json(await store.updateParticipantStatus(Number(req.params.id), approval_status));
   }));
 
+  router.post('/api/admin/participants/:id/approve-payment', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.reviewParticipantPayment(Number(req.params.id), true);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.post('/api/admin/participants/:id/reject-payment', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.reviewParticipantPayment(Number(req.params.id), false);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.post('/api/admin/payment-qr', requireSbAdmin, upload.single('qr_image'), asyncWrap(async (req, res) => {
+    const result = await store.uploadPaymentQr(req.body || {}, req.file);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.delete('/api/admin/payment-qr/:qrType', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.clearPaymentQr(req.params.qrType);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
   router.post('/api/admin/seasons/:id/finalize-winners', requireSbAdmin, asyncWrap(async (req, res) => {
     const result = await store.finalizeSeasonWinners(Number(req.params.id));
     if (result.error) return res.status(result.status).json({ error: result.error });
@@ -272,6 +306,12 @@ export function createSupabaseRouter(store, upload) {
       return res.status(400).json({ error: 'Status must be available or booked.' });
     }
     res.json(await store.toggleSeats(req.body));
+  }));
+
+  router.post('/api/admin/seat-bookings/:id/approve', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.approveSeatBooking(Number(req.params.id));
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
   }));
 
   router.post('/api/admin/seat-bookings/:id/cancel', requireSbAdmin, asyncWrap(async (req, res) => {
