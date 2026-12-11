@@ -222,7 +222,6 @@ export default function Navbar({
                   key={item.id}
                   type="button"
                   className={`nav-item ${isActive ? 'active' : ''}`}
-                  style={{ padding: '7px 12px', fontSize: '0.84rem' }}
                   onClick={() => handleSelect(targetPage)}
                 >
                   {label}
@@ -234,7 +233,7 @@ export default function Navbar({
           <button
             type="button"
             className="btn btn-gold btn-sm"
-            style={{ padding: '8px 16px', fontSize: '0.82rem' }}
+            style={{ padding: '8px 16px', fontSize: '0.82rem', whiteSpace: 'nowrap', flexShrink: 0 }}
             onClick={() => handleSelect('register')}
           >
             Register Now <ArrowRight size={14} />

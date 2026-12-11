@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, Lock, Sparkles } from 'lucide-react';
+import { Clock, Lock, Sparkles, Calendar, Hourglass, Star } from 'lucide-react';
 import { formatDateTime, parseIstTimestamp } from '../api.js';
 
 function splitDuration(ms) {
@@ -17,7 +17,7 @@ function splitDuration(ms) {
   };
 }
 
-export default function RegistrationTimer({ season, onWindowChange, compact = false }) {
+export default function RegistrationTimer({ season, onWindowChange, compact = false, variant = 'default' }) {
   const [now, setNow] = useState(() => Date.now());
 
   const startMs = season ? parseIstTimestamp(season.reg_start) : 0;
@@ -71,11 +71,76 @@ export default function RegistrationTimer({ season, onWindowChange, compact = fa
         : 0;
 
   const tiles = [
-    { label: 'Days', value: parts.days },
-    { label: 'Hours', value: parts.hours },
-    { label: 'Minutes', value: parts.minutes },
-    { label: 'Seconds', value: parts.seconds },
+    { label: 'Days', value: parts.days, icon: Calendar },
+    { label: 'Hours', value: parts.hours, icon: Clock },
+    { label: 'Minutes', value: parts.minutes, icon: Hourglass },
+    { label: 'Seconds', value: parts.seconds, icon: Star },
   ];
+
+  if (variant === 'windows') {
+    return (
+      <div className="win-countdown-deck">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          {phase === 'open' ? (
+            <span className="badge badge-green">
+              <span className="timer-live-dot" />
+              Season {season.season_number} Registration Open · Closes In
+            </span>
+          ) : phase === 'upcoming' ? (
+            <span className="badge badge-gold">
+              <Sparkles size={12} />
+              Season {season.season_number} Opens In
+            </span>
+          ) : (
+            <span className="badge badge-crimson">
+              <Lock size={12} />
+              Time Is Off — Registration Closed
+            </span>
+          )}
+
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Clock size={13} color="var(--gold-bright)" />
+            {phase === 'upcoming'
+              ? `Opens: ${formatDateTime(season.reg_start)}`
+              : `Closes: ${formatDateTime(season.reg_end)}`}
+          </span>
+        </div>
+
+        <div className="win-countdown-4grid">
+          {tiles.map((t) => {
+            const Icon = t.icon;
+            return (
+              <div key={t.label} className="win-countdown-tile">
+                <span style={{ color: 'var(--gold-bright)', opacity: 0.9, marginBottom: 2 }}>
+                  <Icon size={17} />
+                </span>
+                <div
+                  key={`${t.label}-${t.value}`}
+                  className="font-display"
+                  style={{ fontSize: '1.85rem', fontWeight: 800, color: '#fff', lineHeight: 1.1 }}
+                >
+                  {t.value}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                  {t.label}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {phase === 'closed' ? (
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            Time is off — Online registration for Season {season.season_number} has closed.
+          </div>
+        ) : (
+          <div className="timer-progress-track" title="Remaining registration time">
+            <div className="timer-progress-bar" style={{ width: `${elapsedPct}%` }} />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={`timer-card ${phase === 'closed' ? 'closed' : ''}`} style={compact ? { padding: 14, gap: 10 } : undefined}>

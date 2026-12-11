@@ -96,7 +96,7 @@ export default function HomePage({
     activeGroup === 'All'
       ? categories
       : categories.filter((c) => c.group_name === activeGroup);
-  const visibleCats = showAllCats ? filteredCats : filteredCats.slice(0, uiMode === 'android' ? 12 : 18);
+  const visibleCats = showAllCats ? filteredCats : filteredCats.slice(0, 12);
 
   const heroSubtitle =
     websiteContent.hero_subtitle ||
@@ -500,22 +500,41 @@ export default function HomePage({
      ========================================================= */
   return (
     <div className="page-slice-enter">
-      {/* 1. Wide Cinematic Hero Section */}
-      <section className="section" style={{ paddingTop: 28, paddingBottom: 24 }}>
+      {/* 1. Full-Bleed Cinematic Stage Hero Section */}
+      <section className="section" style={{ paddingTop: 22, paddingBottom: 20 }}>
         <div className="container">
-          <div className="win-hero-cinema">
-            <div>
+          <div className="win-hero-stage">
+            <div className="win-hero-media">
+              <img src={currentSlide.src} alt={currentSlide.caption} />
+            </div>
+            <div className="win-hero-scrim" aria-hidden="true" />
+            <div className="win-stage-arc" aria-hidden="true" />
+
+            <div className="win-hero-copy">
               <span className="badge badge-gold" style={{ marginBottom: 14 }}>
                 <Sparkles size={12} /> Maa Majhighariani Entertainment Trust Presents
               </span>
 
-              <h1 className="font-display gold-gradient-text" style={{ fontSize: 'clamp(2.35rem, 4.4vw, 3.65rem)', lineHeight: 1.06, margin: '0 0 14px' }}>
-                RAYAGADA
-                <br />
-                TALENTED AWARDS
+              <h1
+                className="font-display"
+                style={{
+                  fontSize: 'clamp(2.5rem, 4.4vw, 3.85rem)',
+                  lineHeight: 1.04,
+                  margin: '0 0 14px',
+                  textShadow: '0 8px 34px rgba(0,0,0,0.55)',
+                }}
+              >
+                <span style={{ color: '#fff8ec', display: 'block', fontSize: '0.78em', letterSpacing: '0.07em' }}>
+                  RAYAGADA
+                </span>
+                <span className="gold-gradient-text" style={{ display: 'block' }}>
+                  TALENTED
+                  <br />
+                  AWARDS
+                </span>
               </h1>
 
-              <p style={{ margin: '0 0 24px', color: 'rgba(250,245,236,0.9)', fontSize: '1.02rem', maxWidth: 560, lineHeight: 1.65 }}>
+              <p style={{ margin: '0 0 24px', color: 'rgba(250,245,236,0.9)', fontSize: '1.02rem', maxWidth: 500, lineHeight: 1.65 }}>
                 {heroSubtitle}
               </p>
 
@@ -537,149 +556,131 @@ export default function HomePage({
               </div>
             </div>
 
-            <div style={{ position: 'relative' }}>
-              <div className="win-hero-ring" aria-hidden="true" />
-              <div
-                style={{
-                  position: 'relative',
-                  borderRadius: 24,
-                  overflow: 'hidden',
-                  border: '1px solid rgba(247, 210, 119, 0.55)',
-                  boxShadow: '0 24px 60px rgba(0, 0, 0, 0.68)',
-                  aspectRatio: '16 / 11',
-                  background: '#12051f',
-                }}
-              >
-                <img
-                  src={currentSlide.src}
-                  alt={currentSlide.caption}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 18%' }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 'auto 0 0 0',
-                    padding: '28px 18px 16px',
-                    background: 'linear-gradient(180deg, transparent, rgba(14, 5, 24, 0.94))',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-end',
-                    gap: 10,
-                  }}
+            <div className="win-hero-controls">
+              <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#fff' }}>
+                <span style={{ color: 'var(--gold-bright)' }}>{currentSlide.tag}:</span> {currentSlide.caption}
+              </span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {HERO_SLIDES.map((s, idx) => (
+                  <button
+                    key={s.src}
+                    type="button"
+                    aria-label={`Slide ${idx + 1}`}
+                    onClick={() => setSlideIdx(idx)}
+                    style={{
+                      width: idx === slideIdx ? 18 : 6,
+                      height: 6,
+                      borderRadius: 999,
+                      border: 'none',
+                      padding: 0,
+                      cursor: 'pointer',
+                      background: idx === slideIdx ? 'var(--gold-bright)' : 'rgba(255,255,255,0.35)',
+                      transition: 'width 0.25s ease',
+                    }}
+                  />
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className="nav-hamburger-btn"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Previous slide"
+                  onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
                 >
-                  <div>
-                    <span className="badge badge-purple" style={{ fontSize: '0.65rem', marginBottom: 4 }}>
-                      {currentSlide.tag} · {slideIdx + 1}/{HERO_SLIDES.length}
-                    </span>
-                    <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#fff' }}>{currentSlide.caption}</div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="nav-hamburger-btn"
-                      style={{ width: 32, height: 32 }}
-                      aria-label="Previous slide"
-                      onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
-                    >
-                      <ChevronLeft size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nav-hamburger-btn"
-                      style={{ width: 32, height: 32 }}
-                      aria-label="Next slide"
-                      onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
-                    >
-                      <ChevronRight size={15} />
-                    </button>
-                  </div>
-                </div>
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="nav-hamburger-btn"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Next slide"
+                  onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
+                >
+                  <ChevronRight size={14} />
+                </button>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. Event Details Bar & Registration Countdown Split */}
+      {/* 2. Event Details Bar & Countdown Spotlight Split */}
       {currentSeason && (
-        <section className="section" style={{ paddingTop: 4, paddingBottom: 24 }}>
+        <section className="section" style={{ paddingTop: 2, paddingBottom: 22 }}>
           <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div className="win-event-strip">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span className="android-quick-icon" style={{ width: 44, height: 44 }}>
+              <div className="win-event-cell">
+                <span className="android-quick-icon" style={{ width: 44, height: 44, flexShrink: 0 }}>
                   <Calendar size={20} />
                 </span>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                  <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                     Event Date
                   </div>
-                  <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text)' }}>
+                  <div style={{ fontWeight: 700, fontSize: '1.06rem', color: 'var(--text)' }}>
                     {formatDateOnly(currentSeason.event_date)}
                   </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span className="android-quick-icon" style={{ width: 44, height: 44 }}>
+              <div className="win-event-cell">
+                <span className="android-quick-icon" style={{ width: 44, height: 44, flexShrink: 0 }}>
                   <MapPin size={20} />
                 </span>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                  <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                     Venue
                   </div>
-                  <div style={{ fontWeight: 700, fontSize: '0.98rem', color: 'var(--text)' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text)' }}>
                     {currentSeason.venue}
                   </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span className="android-quick-icon" style={{ width: 44, height: 44 }}>
+              <div className="win-event-cell">
+                <span className="android-quick-icon" style={{ width: 44, height: 44, flexShrink: 0 }}>
                   <Trophy size={20} />
                 </span>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                    Edition Status
+                  <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    Season {currentSeason.season_number}
                   </div>
-                  <div style={{ fontWeight: 700, fontSize: '1.02rem', color: 'var(--gold-bright)' }}>
-                    Season {currentSeason.season_number} · {currentSeason.status.toUpperCase()}
+                  <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--gold-bright)' }}>
+                    {currentSeason.status === 'completed' ? 'Completed Edition' : 'Grand Edition'} · ₹{currentSeason.registration_fee}
                   </div>
                 </div>
               </div>
             </div>
 
             <div className="win-split-showcase">
-              <RegistrationTimer season={currentSeason} onWindowChange={onRefreshMeta} />
+              <RegistrationTimer season={currentSeason} variant="windows" onWindowChange={onRefreshMeta} />
 
-              <div className="card card-interactive" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                    <span className="badge badge-gold">
-                      <Sparkles size={12} /> Season {currentSeason.season_number} Registration
-                    </span>
-                    <span className={`badge ${currentSeason.is_registration_open ? 'badge-green' : 'badge-crimson'}`}>
-                      {currentSeason.is_registration_open ? 'Open' : 'Closed'}
+              <div className="win-spotlight-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Sparkles size={17} color="var(--gold-bright)" />
+                    <span className="font-display" style={{ fontSize: '1.16rem', fontWeight: 700, color: '#fff' }}>
+                      Season {currentSeason.season_number} Registration
                     </span>
                   </div>
-                  <h2 style={{ margin: '0 0 8px', fontSize: '1.52rem' }}>
-                    {currentSeason.title}
-                  </h2>
-                  <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: '0.92rem' }}>
+                  <span className={`badge ${currentSeason.is_registration_open ? 'badge-green' : 'badge-crimson'}`}>
+                    {currentSeason.is_registration_open ? 'Open' : 'Closed'}
+                  </span>
+                </div>
+
+                <div>
+                  <p style={{ margin: '0 0 8px', color: 'var(--text-muted)', fontSize: '0.92rem', maxWidth: '88%' }}>
                     {websiteContent.season_banner_note || currentSeason.description}
                   </p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                    <span>
-                      Online Window: <strong style={{ color: 'var(--text)' }}>{formatDateTime(currentSeason.reg_start)} – {formatDateTime(currentSeason.reg_end)}</strong>
-                    </span>
-                    <span>
-                      Entry Fee: <strong style={{ color: 'var(--gold-bright)' }}>₹{currentSeason.registration_fee}</strong>
-                    </span>
+                  <div style={{ fontSize: '0.82rem', color: 'rgba(250,245,236,0.78)' }}>
+                    Online Window: <strong style={{ color: '#fff' }}>{formatDateTime(currentSeason.reg_start)} – {formatDateTime(currentSeason.reg_end)}</strong>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                   <button type="button" className="btn btn-gold btn-sm" onClick={() => onNavigate('register')}>
-                    <UserPlus size={15} /> Register Your Talent
+                    <UserPlus size={15} /> Register Now <ArrowRight size={14} />
                   </button>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('seats')}>
                     <Armchair size={15} /> Book Auditorium Seats
@@ -738,7 +739,7 @@ export default function HomePage({
             </button>
           </div>
 
-          <div className="grid-4" style={{ marginBottom: 22 }}>
+          <div className="grid-4" style={{ marginBottom: 20 }}>
             {QUICK_CATEGORY_TILES.map((t) => {
               const Icon = t.icon;
               return (
@@ -751,11 +752,13 @@ export default function HomePage({
                     setShowAllCats(true);
                   }}
                 >
-                  <span className="android-quick-icon" style={{ width: 52, height: 52, margin: '0 auto 12px', borderRadius: 16 }}>
-                    <Icon size={24} />
+                  <span className="android-quick-icon" style={{ width: 50, height: 50, borderRadius: 14, flexShrink: 0 }}>
+                    <Icon size={23} />
                   </span>
-                  <h3 style={{ margin: '0 0 6px', fontSize: '1.12rem' }}>{t.title}</h3>
-                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t.sub}</div>
+                  <div>
+                    <h3 style={{ margin: '0 0 2px', fontSize: '1.05rem' }}>{t.title}</h3>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t.sub}</div>
+                  </div>
                 </div>
               );
             })}
@@ -790,7 +793,7 @@ export default function HomePage({
               ))}
             </div>
 
-            {filteredCats.length > 18 && (
+            {filteredCats.length > 12 && (
               <div style={{ marginTop: 14, textAlign: 'center' }}>
                 <button
                   type="button"
