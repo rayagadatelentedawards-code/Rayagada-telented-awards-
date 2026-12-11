@@ -38,7 +38,7 @@ export default function Footer({ onNavigate }) {
                 ['vote', 'Public Voting & Voter Profile'],
                 ['gallery', 'Awards Photo Gallery'],
                 ['about', 'About Trust & Founder'],
-                ['admin', 'Administrator Email OTP Portal'],
+                ['admin', 'Administrator Login Portal'],
               ].map(([id, label]) => (
                 <button
                   key={id}

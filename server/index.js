@@ -12,6 +12,7 @@ import { createSupabaseStore } from './supabaseStore.js';
 import { createSupabaseRouter } from './supabaseRouter.js';
 import {
   ADMIN_EMAIL,
+  ADMIN_PASSWORD,
   DEMO_MODE,
   createOtp,
   verifyOtp,
@@ -595,8 +596,32 @@ app.post('/api/contact', (req, res) => {
 });
 
 // ==========================================
-// ADMIN EMAIL + OTP AUTH & CONSOLE APIS
+// ADMIN AUTH & CONSOLE APIS
 // ==========================================
+
+app.post('/api/admin/login', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Admin email and password are required.' });
+  }
+  if (email !== ADMIN_EMAIL) {
+    return res.status(403).json({
+      error: `Unauthorized email. Only the fixed administrator (${ADMIN_EMAIL}) can access Admin Login.`,
+    });
+  }
+  if (password !== ADMIN_PASSWORD) {
+    return res.status(401).json({ error: 'Invalid administrator email or password.' });
+  }
+
+  const session = createSession('admin', null, email);
+  res.json({
+    token: session.token,
+    admin: { email },
+    message: 'Admin authenticated successfully.',
+  });
+});
 
 app.post('/api/admin/request-otp', (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();

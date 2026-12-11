@@ -143,6 +143,12 @@ export function createSupabaseRouter(store, upload) {
     res.status(201).json(await store.createContactMessage(req.body));
   }));
 
+  router.post('/api/admin/login', asyncWrap(async (req, res) => {
+    const result = await store.loginAdmin(req.body?.email, req.body?.password);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json(result.data);
+  }));
+
   router.post('/api/admin/request-otp', asyncWrap(async (req, res) => {
     const result = await store.requestAdminOtp(req.body?.email, req.body?.redirect_to);
     if (result.error) return res.status(result.status).json({ error: result.error });

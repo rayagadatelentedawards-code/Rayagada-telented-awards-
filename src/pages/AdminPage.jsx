@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ShieldCheck,
-  Mail,
   LogOut,
   Calendar,
   Users,
@@ -15,15 +14,16 @@ import {
   AlertCircle,
   ExternalLink,
   Armchair,
+  Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { apiRequest, formatDateTime, setAdminToken } from '../api.js';
 
 export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }) {
-  const [email, setEmail] = useState('mmetrgda@gmail.com');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState('email'); // 'email' | 'otp'
-  const [demoOtp, setDemoOtp] = useState('');
-  const [authNotice, setAuthNotice] = useState('');
+  const [email, setEmail] = useState('rayagadatelentedawards@gmail.com');
+  const [password, setPassword] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -148,36 +148,17 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
     });
   };
 
-  const handleRequestOtp = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthNotice('');
-    try {
-      setAuthBusy(true);
-      const data = await apiRequest('/api/admin/request-otp', {
-        method: 'POST',
-        body: { email, redirect_to: `${window.location.origin}/#/admin` },
-      });
-      setDemoOtp(data.demo_otp || '');
-      setAuthNotice(data.message || `Supabase Auth email sent to ${email}.`);
-      setStep('otp');
-    } catch (err) {
-      setAuthError(err.message);
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e) => {
+  const handleAdminLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
     try {
       setAuthBusy(true);
-      const data = await apiRequest('/api/admin/verify-otp', {
+      const data = await apiRequest('/api/admin/login', {
         method: 'POST',
-        body: { email, otp },
+        body: { email, password },
       });
       setAdminToken(data.token);
+      setPassword('');
       await onRefreshAdmin();
     } catch (err) {
       setAuthError(err.message);
@@ -295,21 +276,14 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
         <div className="container" style={{ maxWidth: 480 }}>
           <div className="card">
             <span className="badge badge-gold" style={{ marginBottom: 10 }}>
-              <ShieldCheck size={13} /> Supabase Auth · Admin Email OTP
+              <ShieldCheck size={13} /> Supabase Auth · Administrator Login
             </span>
             <h1 className="section-title" style={{ fontSize: '1.65rem', marginBottom: 6 }}>
               Administrator Access
             </h1>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 18 }}>
-              Participants do not need any login. Only the authorized site administrator signs in via Supabase Auth Email OTP / sign-in link.
+              Participants do not need any login. Only the authorized administrator signs in using the fixed admin email ID and password.
             </p>
-
-            {authNotice && (
-              <div className="alert alert-info">
-                <Mail size={17} />
-                <span>{authNotice}</span>
-              </div>
-            )}
 
             {authError && (
               <div className="alert alert-error">
@@ -318,60 +292,58 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
               </div>
             )}
 
-            {demoOtp && (
-              <div className="alert alert-info">
-                <Mail size={17} />
-                <span>
-                  Demo Mode Email OTP: <strong style={{ fontSize: '1.08rem', letterSpacing: '0.1em' }}>{demoOtp}</strong>
-                </span>
+            <form onSubmit={handleAdminLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="form-field">
+                <label className="form-label">Administrator Email ID *</label>
+                <input
+                  type="email"
+                  className="input"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="rayagadatelentedawards@gmail.com"
+                />
+                <span className="help-text">Authorized admin email: rayagadatelentedawards@gmail.com</span>
               </div>
-            )}
 
-            {step === 'email' ? (
-              <form onSubmit={handleRequestOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="form-field">
-                  <label className="form-label">Administrator Email ID *</label>
+              <div className="form-field">
+                <label className="form-label">Admin Password *</label>
+                <div style={{ position: 'relative' }}>
                   <input
-                    type="email"
+                    type={showPass ? 'text' : 'password'}
                     className="input"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="mmetrgda@gmail.com"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter admin password"
+                    style={{ paddingRight: 42 }}
                   />
-                  <span className="help-text">Authorized trust email: mmetrgda@gmail.com</span>
-                </div>
-                <button type="submit" className="btn btn-gold" disabled={authBusy}>
-                  <Mail size={16} />
-                  {authBusy ? 'Sending OTP...' : 'Send Supabase Email OTP'}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="form-field">
-                  <label className="form-label">Enter 6-Digit Email OTP *</label>
-                  <input
-                    className="input"
-                    required
-                    inputMode="numeric"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    placeholder="6-digit OTP from email"
-                  />
-                  <span className="help-text">
-                    Enter the 6-digit OTP code from your email — or click the Sign-In link sent by Supabase to {email}.
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button type="submit" className="btn btn-gold" style={{ flex: 1 }} disabled={authBusy}>
-                    {authBusy ? 'Verifying...' : 'Verify & Open Admin Console'}
-                  </button>
-                  <button type="button" className="btn btn-outline" onClick={() => setStep('email')}>
-                    Back
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((v) => !v)}
+                    aria-label={showPass ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      padding: 4,
+                    }}
+                  >
+                    {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-              </form>
-            )}
+              </div>
+
+              <button type="submit" className="btn btn-gold" disabled={authBusy}>
+                <Lock size={16} />
+                {authBusy ? 'Signing In...' : 'Sign In to Admin Console'}
+              </button>
+            </form>
           </div>
         </div>
       </section>

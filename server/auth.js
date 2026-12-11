@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { db } from './db.js';
 
-export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'mmetrgda@gmail.com').trim().toLowerCase();
+export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'rayagadatelentedawards@gmail.com').trim().toLowerCase();
+export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Rayagada@2024';
 export const DEMO_MODE = process.env.DEMO_MODE !== 'false';
 
 export function normalizePhone(raw) {

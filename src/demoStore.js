@@ -501,7 +501,12 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
 
   // Voter OTP & voting
   if (pathname === '/api/auth/supabase-status' && method === 'GET') {
-    return { supabase_enabled: false, email_otp_enabled: true, phone_otp_enabled: true, admin_email: 'mmetrgda@gmail.com' };
+    return {
+      supabase_enabled: false,
+      email_otp_enabled: true,
+      phone_otp_enabled: true,
+      admin_email: 'rayagadatelentedawards@gmail.com',
+    };
   }
 
   if (pathname === '/api/voter/request-otp' && method === 'POST') {
@@ -664,9 +669,24 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
   }
 
   // Admin
+  if (pathname === '/api/admin/login' && method === 'POST') {
+    const email = String(data.email || '').trim().toLowerCase();
+    const password = String(data.password || '');
+    if (email !== 'rayagadatelentedawards@gmail.com') {
+      fail('Only rayagadatelentedawards@gmail.com is authorized.');
+    }
+    if (password !== 'Rayagada@2024') {
+      fail('Invalid administrator password.');
+    }
+    const tok = `atok-${++state.nextId}`;
+    state.sessions[tok] = { role: 'admin', email };
+    saveState(state);
+    return { token: tok, admin: { email }, message: 'Administrator signed in.' };
+  }
+
   if (pathname === '/api/admin/request-otp' && method === 'POST') {
     const email = String(data.email || '').trim().toLowerCase();
-    if (email !== 'mmetrgda@gmail.com') fail('Only mmetrgda@gmail.com is authorized.');
+    if (email !== 'rayagadatelentedawards@gmail.com') fail('Only rayagadatelentedawards@gmail.com is authorized.');
     const code = String(Math.floor(100000 + Math.random() * 900000));
     state.otps[`admin:${email}`] = code;
     saveState(state);

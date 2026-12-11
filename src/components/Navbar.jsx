@@ -32,7 +32,7 @@ const ALL_MENU_ITEMS = [
   { id: 'vote', label: 'Vote & Ballot', icon: Vote },
   { id: 'gallery', label: 'Gallery', icon: ImageIcon },
   { id: 'about', label: 'About & Contact', icon: Info },
-  { id: 'admin', label: 'Admin Portal (Email OTP)', icon: ShieldCheck },
+  { id: 'admin', label: 'Admin Login (Portal)', icon: ShieldCheck },
 ];
 
 export default function Navbar({ page, onNavigate, voter, admin }) {

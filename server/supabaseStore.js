@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { TALENT_CATEGORIES, SEASON3_MEMORIES } from './seed.js';
 import { AUDITORIUM_LAYOUT_SPEC } from './seatsSeed.js';
-import { ADMIN_EMAIL, DEMO_MODE, normalizePhone, isValidPhone } from './auth.js';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_MODE, normalizePhone, isValidPhone } from './auth.js';
 
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'awards-uploads';
 
@@ -19,6 +19,34 @@ export function createSupabaseStore() {
   );
 
   let schemaReady = false;
+  let adminUserSynced = false;
+
+  async function ensureAdminAuthUser() {
+    if (adminUserSynced) return;
+    try {
+      const { data: listed } = await sb.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const existing = listed?.users?.find(
+        (u) => String(u.email || '').trim().toLowerCase() === ADMIN_EMAIL
+      );
+      if (existing) {
+        await sb.auth.admin.updateUserById(existing.id, {
+          password: ADMIN_PASSWORD,
+          email_confirm: true,
+          user_metadata: { role: 'admin' },
+        });
+      } else {
+        await sb.auth.admin.createUser({
+          email: ADMIN_EMAIL,
+          password: ADMIN_PASSWORD,
+          email_confirm: true,
+          user_metadata: { role: 'admin' },
+        });
+      }
+      adminUserSynced = true;
+    } catch (err) {
+      console.warn('[SUPABASE] Could not sync fixed admin auth user:', err?.message || err);
+    }
+  }
 
   async function getSupabaseAuthStatus() {
     try {
@@ -238,6 +266,7 @@ export function createSupabaseStore() {
       await ensureSeatsForSeason(s3.id);
     }
 
+    await ensureAdminAuthUser();
     schemaReady = true;
     console.log('[SUPABASE] Connected & schema ready.');
     return { ready: true };
@@ -736,6 +765,37 @@ export function createSupabaseStore() {
       });
       if (error) throw new Error(error.message);
       return { ok: true, message: 'Thank you! Your message has been sent to Maa Majhighariani Entertainment Trust.' };
+    },
+
+    async loginAdmin(email, password) {
+      const clean = String(email || '').trim().toLowerCase();
+      const rawPassword = String(password || '');
+      if (!clean || !rawPassword) {
+        return { status: 400, error: 'Admin email and password are required.' };
+      }
+      if (clean !== ADMIN_EMAIL) {
+        return {
+          status: 403,
+          error: `Unauthorized email. Only the fixed administrator (${ADMIN_EMAIL}) can access Admin Login.`,
+        };
+      }
+      await ensureAdminAuthUser();
+      const { data: authData, error: authErr } = await sbAuth.auth.signInWithPassword({
+        email: clean,
+        password: rawPassword,
+      });
+      if (authErr || !authData?.user || rawPassword !== ADMIN_PASSWORD) {
+        return { status: 401, error: 'Invalid administrator email or password.' };
+      }
+      const session = await createSession('admin', null, clean);
+      return {
+        status: 200,
+        data: {
+          token: session.token,
+          admin: { email: clean, auth_provider: 'supabase_password' },
+          message: 'Administrator authenticated successfully via Supabase Auth.',
+        },
+      };
     },
 
     async requestAdminOtp(email, redirectTo = '') {
