@@ -1,491 +1,966 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowRight,
   Award,
   Calendar,
   MapPin,
-  Star,
-  UserPlus,
-  Vote,
-  Trophy,
-  CheckCircle2,
-  Clock,
-  ArrowRight,
-  Armchair,
-  Play,
+  Ticket,
   Users,
-  Drama,
-  Heart,
+  Vote,
   ChevronLeft,
   ChevronRight,
+  Music,
+  Film,
+  Sparkles,
+  Tv,
+  Armchair,
+  UserPlus,
+  Image as ImageIcon,
+  Play,
+  Megaphone,
+  Phone,
+  Mail,
+  Trophy,
+  Star,
 } from 'lucide-react';
-import { apiRequest, formatDateOnly, formatDateTime } from '../api.js';
 import RegistrationTimer from '../components/RegistrationTimer.jsx';
+import RatingFeedbackSection from '../components/RatingFeedbackSection.jsx';
+import { formatDateOnly, formatDateTime } from '../api.js';
 
-const CULTURAL_SLIDES = [
+const HERO_SLIDES = [
   {
-    badge: 'Folk & Classical Heritage',
-    title: 'REGIONAL DANCE & CULTURAL PERFORMANCES',
-    body: 'Showcasing Sambalpuri folk, Odissi classical, and tribal rhythms across 42 talent categories.',
+    src: '/assets/season3/s3-18.jpg',
+    caption: 'Classical Odissi Mudra & Rhythm',
+    tag: 'Season 3 Highlight',
   },
   {
-    badge: 'Tribal Art Preservation',
-    title: 'HONORING KAPADAGUNDA & IDTAL TRADITIONS',
-    body: 'Dedicated to discovering hidden folk artists and uplifting regional language, music, and heritage.',
+    src: '/assets/season3/s3-04.jpg',
+    caption: 'Traditional Folk & Cultural Grace',
+    tag: 'Cultural Heritage',
   },
   {
-    badge: 'Grand Stage Showcase',
-    title: 'BIJU PATNAIK AUDITORIUM CELEBRATION',
-    body: 'Bringing filmmakers, singers, dancers, YouTubers, and junior prodigies together every annual season.',
+    src: '/assets/season3/s3-03.jpg',
+    caption: 'Live Cultural Stage Showcase',
+    tag: 'Stage Spotlight',
+  },
+  {
+    src: '/assets/season3/s3-02.jpg',
+    caption: 'Grand Awards Ceremony Moment',
+    tag: 'MMET Awards',
+  },
+  {
+    src: '/assets/auditorium-hero.jpg',
+    caption: 'Grand Auditorium Stage & Lighting',
+    tag: 'Rayagada Arena',
   },
 ];
 
-export default function HomePage({ meta, onNavigate, onRefreshMeta }) {
-  const { currentSeason, seasons = [], categories = [], stats = {}, founder } = meta || {};
-  const [cultureIdx, setCultureIdx] = useState(0);
-  const [gallerySlides, setGallerySlides] = useState([]);
-  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
-  const [heroPaused, setHeroPaused] = useState(false);
+const QUICK_CATEGORY_TILES = [
+  { key: 'Dance', title: 'Dance', sub: 'Odissi, Folk & Choreography', icon: Sparkles },
+  { key: 'Music', title: 'Music', sub: 'Singers, Rappers & Folk', icon: Music },
+  { key: 'Film & Screen', title: 'Cinema & Talent', sub: 'Actors, Directors & Editors', icon: Film },
+  { key: 'All', title: '42+ Categories', sub: 'Digital, Junior & Creative Arts', icon: Tv },
+];
 
-  useEffect(() => {
-    let cancelled = false;
-    apiRequest('/api/gallery')
-      .then((data) => {
-        if (cancelled) return;
-        const excluded = new Set(['/assets/about-ref.jpg', '/assets/mmet-logo.jpg']);
-        const uploaded = (data.images || []).filter(
-          (img) => img.image_path && !excluded.has(img.image_path)
-        );
-        setGallerySlides(uploaded);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+export default function HomePage({
+  meta,
+  uiMode = 'windows',
+  onNavigate,
+  onSelectSeason,
+  onRefreshMeta,
+}) {
+  const seasons = meta?.seasons || [];
+  const currentSeason = meta?.currentSeason || seasons[0] || null;
+  const categories = meta?.categories || [];
+  const featuredNominees = meta?.featured_nominees || [];
+  const announcements = meta?.announcements || [];
+  const stats = meta?.stats || {};
+  const founder = meta?.founder || {};
+  const contact = meta?.contact || {};
+  const websiteContent = meta?.website_content || {};
 
-  const heroSlides = useMemo(() => {
-    const base = [
-      {
-        id: 'hero-main',
-        title: 'Rayagada Talented Awards — Season 3 Stage',
-        tag: 'Grand Stage',
-        season_number: currentSeason?.season_number || 3,
-        image_path: '/assets/auditorium-hero.jpg',
-      },
-    ];
-    return [...base, ...gallerySlides];
-  }, [gallerySlides, currentSeason?.season_number]);
-
-  useEffect(() => {
-    if (heroPaused || heroSlides.length <= 1) return undefined;
-    const id = setInterval(() => {
-      setHeroSlideIdx((i) => (i + 1) % heroSlides.length);
-    }, 3500);
-    return () => clearInterval(id);
-  }, [heroPaused, heroSlides.length]);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [activeGroup, setActiveGroup] = useState('All');
+  const [showAllCats, setShowAllCats] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => {
-      setCultureIdx((i) => (i + 1) % CULTURAL_SLIDES.length);
+      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
     }, 4500);
     return () => clearInterval(id);
   }, []);
 
-  const groupedCategories = useMemo(() => {
-    const groups = {};
-    for (const c of categories) {
-      if (!groups[c.group_name]) groups[c.group_name] = [];
-      groups[c.group_name].push(c);
-    }
-    return Object.entries(groups);
-  }, [categories]);
+  const currentSlide = HERO_SLIDES[slideIdx % HERO_SLIDES.length];
+  const groups = ['All', ...Array.from(new Set(categories.map((c) => c.group_name)))];
+  const filteredCats =
+    activeGroup === 'All'
+      ? categories
+      : categories.filter((c) => c.group_name === activeGroup);
+  const visibleCats = showAllCats ? filteredCats : filteredCats.slice(0, uiMode === 'android' ? 12 : 18);
 
-  const marqueeItems = useMemo(
-    () => (categories.length ? [...categories, ...categories] : []),
-    [categories]
-  );
+  const heroSubtitle =
+    websiteContent.hero_subtitle ||
+    'The premier annual awards platform honoring social media creators, filmmakers, singers, dancers, folk artists, technicians, and junior stars across 42 talent categories.';
 
-  const activeCulture = CULTURAL_SLIDES[cultureIdx];
+  const goSeason = (seasonId) => {
+    if (seasonId) onSelectSeason?.(seasonId);
+    onNavigate('seasons');
+  };
 
-  return (
-    <div>
-      {/* HERO & MAIN CINEMATIC DASHBOARD */}
-      <section className="hero-cinema">
-        <div className="container">
-          <div className="hero-cinema-grid">
-            {/* LEFT HERO COLUMN */}
-            <div className="slice-reveal">
-              <span className="badge badge-gold">
-                <Star size={12} fill="currentColor" />
-                MAA MAJHIGARIANI ENTERTAINMENT TRUST PRESENTS
-              </span>
+  if (uiMode === 'android') {
+    return (
+      <div className="page-slice-enter">
+        {/* A/B. Android Full-Width Cultural Hero Banner */}
+        <section className="section" style={{ paddingTop: 14, paddingBottom: 16 }}>
+          <div className="container">
+            <div className="android-hero-banner">
+              <img
+                src={currentSlide.src}
+                alt={currentSlide.caption}
+                className="android-hero-bg"
+              />
+              <div className="android-hero-scrim" />
 
-              <h1 className="hero-headline">
-                <span className="hero-line-cream">RAYAGADA</span>
-                <span className="hero-line-gold">
-                  TALENTED
-                  <svg width="46" height="52" viewBox="0 0 60 68" fill="none" aria-hidden="true">
-                    <path
-                      d="M12 60C28 48 38 30 40 12L46 18C42 38 30 53 12 60Z"
-                      fill="url(#awardSwoop)"
-                    />
-                    <path
-                      d="M42 2L45.5 11L55 12L47.5 18L49.5 27L42 22L34.5 27L36.5 18L29 12L38.5 11L42 2Z"
-                      fill="#FFF1BA"
-                    />
-                    <defs>
-                      <linearGradient id="awardSwoop" x1="12" y1="60" x2="46" y2="12" gradientUnits="userSpaceOnUse">
-                        <stop stopColor="#D99527" />
-                        <stop offset="1" stopColor="#FDE293" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
+              <div style={{ position: 'relative', zIndex: 2, padding: '20px 18px 18px' }}>
+                <span className="badge badge-gold" style={{ fontSize: '0.62rem', marginBottom: 10 }}>
+                  <Sparkles size={11} /> Maa Majhighariani Trust
                 </span>
-                <span className="hero-line-cream">AWARDS</span>
-              </h1>
 
-              <p className="hero-lead">
-                The premier annual awards platform honoring social media creators, filmmakers, singers,
-                dancers, folk artists, technicians, and junior stars across{' '}
-                <strong style={{ color: 'var(--gold-bright)' }}>{categories.length || 42} talent categories</strong>.
-              </p>
+                <h1 className="font-display gold-gradient-text" style={{ fontSize: '1.78rem', lineHeight: 1.08, margin: '0 0 8px' }}>
+                  RAYAGADA TALENTED AWARDS
+                </h1>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                <button className="btn btn-gold" onClick={() => onNavigate('register')}>
-                  <Calendar size={17} />
-                  <span>Register Now</span>
-                  <ArrowRight size={16} />
-                </button>
-                <button className="btn btn-outline" onClick={() => onNavigate('gallery')}>
-                  <Play size={16} />
-                  <span>Watch Highlights</span>
-                </button>
-              </div>
-            </div>
+                <p style={{ margin: '0 0 14px', fontSize: '0.82rem', color: 'rgba(250,245,236,0.9)', maxWidth: '88%', lineHeight: 1.45 }}>
+                  {heroSubtitle}
+                </p>
 
-            {/* RIGHT HERO AUTO-SLIDING PHOTOGRAPH */}
-            <div
-              className="hero-photo-frame slice-reveal slice-delay-1"
-              onMouseEnter={() => setHeroPaused(true)}
-              onMouseLeave={() => setHeroPaused(false)}
-            >
-              {(() => {
-                const activeSlide = heroSlides[heroSlideIdx % heroSlides.length] || heroSlides[0];
-                return (
-                  <>
-                    <img
-                      key={activeSlide.image_path}
-                      src={activeSlide.image_path}
-                      alt={activeSlide.title}
-                      className="hero-slide-img"
-                      style={{
-                        objectPosition:
-                          activeSlide.image_path === '/assets/founder.jpg' ? '50% 96%' : 'center 25%',
-                      }}
-                    />
-                    <div className="hero-slide-overlay">
-                      <div style={{ minWidth: 0 }}>
-                        <span className="badge badge-gold" style={{ fontSize: '0.65rem', padding: '3px 9px', marginBottom: 4 }}>
-                          {activeSlide.season_number ? `Season ${activeSlide.season_number} · ` : ''}
-                          {activeSlide.tag || 'Highlights'} · {(heroSlideIdx % heroSlides.length) + 1}/{heroSlides.length}
-                        </span>
-                        <div
-                          style={{
-                            fontSize: '0.86rem',
-                            fontWeight: 600,
-                            color: '#faf5ec',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            maxWidth: 340,
-                          }}
-                        >
-                          {activeSlide.title}
-                        </div>
-                      </div>
-                      {heroSlides.length > 1 && (
-                        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            className="hero-slide-nav-btn"
-                            aria-label="Previous event photo"
-                            onClick={() =>
-                              setHeroSlideIdx((i) => (i - 1 + heroSlides.length) % heroSlides.length)
-                            }
-                          >
-                            <ChevronLeft size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            className="hero-slide-nav-btn"
-                            aria-label="Next event photo"
-                            onClick={() => setHeroSlideIdx((i) => (i + 1) % heroSlides.length)}
-                          >
-                            <ChevronRight size={15} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-          </div>
-
-          {/* MIDDLE 2-COLUMN CARDS: SEASON INFO + CULTURAL PERFORMANCE */}
-          <div className="landing-mid-grid">
-            {/* 5. Season Information Card */}
-            {currentSeason && (
-              <div className="glass-card card-interactive slice-reveal slice-delay-1" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}>
-                <div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-                    <span className="badge badge-purple">
-                      Season {currentSeason.season_number} · {currentSeason.status}
-                    </span>
-                    <span className={`badge ${currentSeason.is_registration_open ? 'badge-green' : 'badge-crimson'}`}>
-                      {currentSeason.is_registration_open ? 'Registration Open' : 'Registration Closed'}
-                    </span>
-                    <span className={`badge ${currentSeason.is_voting_open ? 'badge-green' : 'badge-crimson'}`}>
-                      {currentSeason.is_voting_open ? 'Voting Live' : 'Voting Closed'}
-                    </span>
-                  </div>
-
-                  <h2 style={{ fontSize: '1.35rem', marginBottom: 12, letterSpacing: '0.03em' }}>
-                    {currentSeason.title.toUpperCase()}
-                  </h2>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.92rem', color: 'var(--text-muted)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                      <Calendar size={16} color="var(--gold-bright)" />
-                      <span>
-                        Event Date: <strong style={{ color: 'var(--text)' }}>{formatDateOnly(currentSeason.event_date)}</strong>
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                      <MapPin size={16} color="var(--gold-bright)" />
-                      <span>{currentSeason.venue}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    borderTop: '1px solid rgba(216, 180, 254, 0.16)',
-                    paddingTop: 12,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 10,
-                    fontSize: '0.82rem',
-                    color: 'var(--text-dim)',
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Clock size={14} color="var(--gold-bright)" />
-                    Online Window: {formatDateTime(currentSeason.reg_start)} – {formatDateTime(currentSeason.reg_end)}
-                  </span>
-                  <span>
-                    Entry Fee: <strong style={{ color: 'var(--gold-bright)', fontSize: '0.92rem' }}>₹{currentSeason.registration_fee}</strong>
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* 6. Cultural Performance Card */}
-            <div className="glass-card card-interactive slice-reveal slice-delay-2" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
-                  <div className="stat-icon-box" style={{ width: 40, height: 40 }}>
-                    <Drama size={20} />
-                  </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <button
                     type="button"
-                    className="badge badge-purple"
-                    style={{ cursor: 'pointer' }}
+                    className="btn btn-gold btn-sm"
+                    onClick={() => onNavigate('register')}
+                  >
+                    Register Now <ArrowRight size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
                     onClick={() => onNavigate('gallery')}
                   >
-                    <span>{activeCulture.badge}</span>
-                    <ArrowRight size={12} />
+                    <Play size={13} /> Watch Highlights
                   </button>
                 </div>
 
-                <h2 style={{ fontSize: '1.16rem', marginBottom: 10, lineHeight: 1.3 }}>
-                  {activeCulture.title}
+                {/* Carousel indicator row */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    {HERO_SLIDES.map((s, idx) => (
+                      <button
+                        key={s.src}
+                        type="button"
+                        aria-label={`Slide ${idx + 1}`}
+                        onClick={() => setSlideIdx(idx)}
+                        style={{
+                          width: idx === slideIdx ? 20 : 6,
+                          height: 6,
+                          borderRadius: 999,
+                          border: 'none',
+                          padding: 0,
+                          cursor: 'pointer',
+                          background: idx === slideIdx ? 'var(--gold-bright)' : 'rgba(255,255,255,0.35)',
+                          transition: 'width 0.25s ease',
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="nav-hamburger-btn"
+                      style={{ width: 28, height: 28 }}
+                      aria-label="Previous highlight"
+                      onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nav-hamburger-btn"
+                      style={{ width: 28, height: 28 }}
+                      aria-label="Next highlight"
+                      onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* C. Android Quick Access Cards */}
+        <section className="section" style={{ paddingTop: 4, paddingBottom: 14 }}>
+          <div className="container">
+            <div className="android-quick-grid">
+              {[
+                { label: currentSeason ? `Season ${currentSeason.season_number}` : 'Season 4', icon: Trophy, page: 'seasons' },
+                { label: 'Events', icon: Calendar, page: 'seats' },
+                { label: 'Gallery', icon: ImageIcon, page: 'gallery' },
+                { label: 'Vote', icon: Vote, page: 'vote' },
+              ].map((q) => {
+                const Icon = q.icon;
+                return (
+                  <button
+                    key={q.label}
+                    type="button"
+                    className="android-quick-tile"
+                    onClick={() => onNavigate(q.page)}
+                  >
+                    <span className="android-quick-icon">
+                      <Icon size={18} />
+                    </span>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 700 }}>{q.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* D & E. Season 4 Event Information + Animated Countdown */}
+        {currentSeason && (
+          <section className="section" style={{ paddingTop: 6, paddingBottom: 16 }}>
+            <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="card" style={{ padding: 18 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  <span className="badge badge-purple" style={{ fontSize: '0.66rem' }}>
+                    Season {currentSeason.season_number} · {currentSeason.status}
+                  </span>
+                  <span className={`badge ${currentSeason.is_registration_open ? 'badge-green' : 'badge-crimson'}`} style={{ fontSize: '0.66rem' }}>
+                    {currentSeason.is_registration_open ? 'Registration Open' : 'Registration Closed'}
+                  </span>
+                </div>
+                <h2 style={{ margin: '0 0 8px', fontSize: '1.16rem' }}>
+                  {currentSeason.title}
                 </h2>
-                <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-                  {activeCulture.body}
-                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <Calendar size={14} color="var(--gold)" /> Event Date: <strong style={{ color: 'var(--text)' }}>{formatDateOnly(currentSeason.event_date)}</strong>
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <MapPin size={14} color="var(--gold)" /> {currentSeason.venue}
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <Ticket size={14} color="var(--gold)" /> Entry Fee: <strong style={{ color: 'var(--gold-bright)' }}>₹{currentSeason.registration_fee}</strong>
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 14 }}>
+                  <button type="button" className="btn btn-gold btn-sm" onClick={() => onNavigate('register')}>
+                    <UserPlus size={14} /> Register
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('seats')}>
+                    <Armchair size={14} /> Book Seats
+                  </button>
+                </div>
               </div>
 
-              <div className="culture-dots" aria-label="Cultural highlights carousel">
-                {CULTURAL_SLIDES.map((s, idx) => (
+              <RegistrationTimer season={currentSeason} compact onWindowChange={onRefreshMeta} />
+            </div>
+          </section>
+        )}
+
+        {/* F1. Award Categories Swipe & Explorer */}
+        <section className="section scroll-reveal" style={{ paddingTop: 10, paddingBottom: 16 }}>
+          <div className="container">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h2 className="section-title" style={{ margin: 0, fontSize: '1.22rem' }}>Our Categories ({categories.length})</h2>
+              <button type="button" className="btn btn-outline btn-sm" style={{ padding: '5px 12px', fontSize: '0.75rem' }} onClick={() => onNavigate('register')}>
+                Apply <ArrowRight size={12} />
+              </button>
+            </div>
+
+            <div className="android-quick-grid" style={{ marginBottom: 14 }}>
+              {QUICK_CATEGORY_TILES.map((t) => {
+                const Icon = t.icon;
+                return (
                   <button
-                    key={s.badge}
+                    key={t.key}
                     type="button"
-                    className={`culture-dot ${idx === cultureIdx ? 'active' : ''}`}
-                    onClick={() => setCultureIdx(idx)}
-                    aria-label={`Show cultural highlight ${idx + 1}`}
+                    className="android-quick-tile"
+                    onClick={() => {
+                      const matched = groups.find((g) => g.toLowerCase().includes(t.key.toLowerCase()));
+                      setActiveGroup(matched || 'All');
+                      setShowAllCats(true);
+                    }}
+                  >
+                    <span className="android-quick-icon"><Icon size={17} /></span>
+                    <span style={{ fontSize: '0.73rem', fontWeight: 700 }}>{t.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+              {groups.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setActiveGroup(g)}
+                  className={`nav-item ${activeGroup === g ? 'active' : ''}`}
+                  style={{ padding: '5px 11px', fontSize: '0.74rem', border: '1px solid rgba(247,210,119,0.22)' }}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+              {visibleCats.map((c) => (
+                <div key={c.id} className="card-soft" style={{ padding: '10px 12px', fontSize: '0.79rem', fontWeight: 600 }}>
+                  {c.name}
+                </div>
+              ))}
+            </div>
+            {filteredCats.length > visibleCats.length && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ width: '100%', marginTop: 10 }}
+                onClick={() => setShowAllCats(true)}
+              >
+                Show All {filteredCats.length} Categories
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* F2. Featured Nominees & Voting */}
+        <section className="section scroll-reveal" style={{ paddingTop: 8, paddingBottom: 16 }}>
+          <div className="container">
+            <div className="card" style={{ padding: 18 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <span className="badge badge-gold" style={{ fontSize: '0.68rem' }}>
+                  <Vote size={12} /> Nominees &amp; Voting
+                </span>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  {stats.current_votes ?? 0} Votes Cast
+                </span>
+              </div>
+              {featuredNominees.length ? (
+                <div className="h-scroll-row">
+                  {featuredNominees.map((nom) => (
+                    <div key={nom.id} className="card-soft" style={{ width: 170, padding: 12 }}>
+                      <img
+                        src={nom.passport_photo_path || '/assets/mmet-logo.jpg'}
+                        alt={nom.full_name}
+                        loading="lazy"
+                        style={{ width: '100%', height: 112, objectFit: 'cover', borderRadius: 10, marginBottom: 8 }}
+                      />
+                      <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>{nom.full_name}</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--gold-bright)' }}>{nom.category_name}</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 4 }}>{nom.vote_count} votes</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                  Verified nominees for Season {currentSeason?.season_number || 4} will appear here once registrations are approved by the MMET Jury &amp; Admin.
+                </p>
+              )}
+              <button type="button" className="btn btn-gold btn-sm" style={{ width: '100%', marginTop: 10 }} onClick={() => onNavigate('vote')}>
+                Open Public Voting Ballot <ArrowRight size={14} />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* F3. Gallery Horizontal Preview */}
+        <section className="section scroll-reveal" style={{ paddingTop: 8, paddingBottom: 16 }}>
+          <div className="container">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h2 className="section-title" style={{ margin: 0, fontSize: '1.18rem' }}>Stage Memories</h2>
+              <button type="button" className="btn btn-outline btn-sm" style={{ padding: '5px 11px', fontSize: '0.74rem' }} onClick={() => onNavigate('gallery')}>
+                View All <ArrowRight size={12} />
+              </button>
+            </div>
+            <div className="h-scroll-row">
+              {HERO_SLIDES.map((s) => (
+                <div
+                  key={s.src}
+                  className="card-soft"
+                  style={{ width: 215, padding: 8, cursor: 'pointer' }}
+                  onClick={() => onNavigate('gallery')}
+                >
+                  <img
+                    src={s.src}
+                    alt={s.caption}
+                    loading="lazy"
+                    style={{ width: '100%', height: 132, objectFit: 'cover', borderRadius: 10, marginBottom: 6 }}
                   />
+                  <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>{s.caption}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* F4. Announcements */}
+        {announcements.length > 0 && (
+          <section className="section scroll-reveal" style={{ paddingTop: 8, paddingBottom: 14 }}>
+            <div className="container">
+              <h2 className="section-title" style={{ fontSize: '1.18rem', marginBottom: 10 }}>
+                <Megaphone size={17} color="var(--gold)" style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                Latest Announcements
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {announcements.slice(0, 3).map((a) => (
+                  <div key={a.id} className="card-soft" style={{ padding: 14 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                      <strong style={{ color: 'var(--gold-bright)', fontSize: '0.88rem' }}>{a.title}</strong>
+                      {a.tag && <span className="badge badge-purple" style={{ fontSize: '0.62rem' }}>{a.tag}</span>}
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>{a.message}</p>
+                  </div>
                 ))}
               </div>
             </div>
+          </section>
+        )}
+
+        {/* F5. Audience Ratings & Feedback */}
+        <section className="section" style={{ paddingTop: 8, paddingBottom: 16 }}>
+          <div className="container">
+            <RatingFeedbackSection meta={meta} onRefreshMeta={onRefreshMeta} compact />
           </div>
+        </section>
 
-          {/* LOWER 2-COLUMN SECTION: REGISTRATION COUNTDOWN + 4 STATS CARDS */}
-          <div className="landing-low-grid">
-            <RegistrationTimer season={currentSeason} onWindowChange={onRefreshMeta} />
+        {/* F6. Previous & Upcoming Seasons */}
+        <section className="section scroll-reveal" style={{ paddingTop: 8, paddingBottom: 16 }}>
+          <div className="container">
+            <h2 className="section-title" style={{ fontSize: '1.18rem', marginBottom: 10 }}>Annual Season Journey</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {[...seasons]
+                .sort((a, b) => a.season_number - b.season_number)
+                .map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="card"
+                    style={{ textAlign: 'left', padding: 16, cursor: 'pointer', width: '100%' }}
+                    onClick={() => goSeason(s.id)}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <span className="badge badge-gold">Season {s.season_number}</span>
+                      <span className={`badge ${s.status === 'completed' ? 'badge-green' : 'badge-crimson'}`}>
+                        {s.status}
+                      </span>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: '0.94rem', marginBottom: 4 }}>{s.title}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      {formatDateOnly(s.event_date)} · {s.venue}
+                    </div>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </section>
 
-            <div className="grid-2" style={{ gap: 14 }}>
-              <div className="stat-glass slice-reveal slice-delay-1">
-                <div className="stat-icon-box">
-                  <Trophy size={22} />
-                </div>
+        {/* F7. Founder & Contact Information */}
+        <section className="section scroll-reveal" style={{ paddingTop: 8, paddingBottom: 18 }}>
+          <div className="container">
+            <div className="card" style={{ padding: 18 }}>
+              <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 12 }}>
+                <img
+                  src={founder.photo || '/assets/founder.jpg'}
+                  alt={founder.name}
+                  loading="lazy"
+                  style={{ width: 68, height: 68, objectFit: 'cover', borderRadius: 14, border: '2px solid var(--gold)' }}
+                />
                 <div>
-                  <div className="stat-value">{stats.total_categories || 42}</div>
-                  <div className="stat-label">Award Categories</div>
+                  <span className="badge badge-gold" style={{ fontSize: '0.62rem', marginBottom: 4 }}>Founder &amp; Trustee</span>
+                  <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>{founder.name}</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--gold-bright)' }}>{founder.role_note}</div>
                 </div>
               </div>
-
-              <div className="stat-glass slice-reveal slice-delay-2">
-                <div className="stat-icon-box">
-                  <Star size={22} fill="currentColor" />
-                </div>
-                <div>
-                  <div className="stat-value">SEASON {currentSeason?.season_number || 3}</div>
-                  <div className="stat-label">Current Edition</div>
-                </div>
-              </div>
-
-              <div className="stat-glass slice-reveal slice-delay-3">
-                <div className="stat-icon-box">
-                  <Users size={22} />
-                </div>
-                <div>
-                  <div className="stat-value">{stats.current_participants ?? 8}</div>
-                  <div className="stat-label">Verified Nominees</div>
-                </div>
-              </div>
-
-              <div className="stat-glass slice-reveal slice-delay-4">
-                <div className="stat-icon-box">
-                  <Vote size={22} />
-                </div>
-                <div>
-                  <div className="stat-value">{stats.current_votes ?? 0}</div>
-                  <div className="stat-label">Public Votes Cast</div>
-                </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Phone size={13} color="var(--gold)" /> {contact.phone}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Mail size={13} color="var(--gold)" /> {contact.email}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><MapPin size={13} color="var(--gold)" /> {contact.address}</span>
               </div>
             </div>
           </div>
+        </section>
+      </div>
+    );
+  }
 
-          {/* 9. BOTTOM ACTION BUTTONS + SOCIAL MEDIA ICONS */}
-          <div className="bottom-action-strip">
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-              <button className="btn btn-gold" onClick={() => onNavigate('register')}>
-                <UserPlus size={17} />
-                Register Your Talent
-              </button>
-              <button className="btn btn-outline" onClick={() => onNavigate('seats')}>
-                <Armchair size={17} />
-                Book Auditorium Seats
-              </button>
-              <button className="btn btn-outline" onClick={() => onNavigate('vote')}>
-                <Heart size={17} />
-                Vote For Favorites
-              </button>
+  /* =========================================================
+     WINDOWS DESKTOP & ADAPTIVE TABLET VIEW
+     ========================================================= */
+  return (
+    <div className="page-slice-enter">
+      {/* 1. Wide Cinematic Hero Section */}
+      <section className="section" style={{ paddingTop: 28, paddingBottom: 24 }}>
+        <div className="container">
+          <div className="win-hero-cinema">
+            <div>
+              <span className="badge badge-gold" style={{ marginBottom: 14 }}>
+                <Sparkles size={12} /> Maa Majhighariani Entertainment Trust Presents
+              </span>
+
+              <h1 className="font-display gold-gradient-text" style={{ fontSize: 'clamp(2.35rem, 4.4vw, 3.65rem)', lineHeight: 1.06, margin: '0 0 14px' }}>
+                RAYAGADA
+                <br />
+                TALENTED AWARDS
+              </h1>
+
+              <p style={{ margin: '0 0 24px', color: 'rgba(250,245,236,0.9)', fontSize: '1.02rem', maxWidth: 560, lineHeight: 1.65 }}>
+                {heroSubtitle}
+              </p>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => onNavigate('register')}
+                >
+                  Register Now <ArrowRight size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => onNavigate('gallery')}
+                >
+                  <Play size={16} /> Watch Highlights
+                </button>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }} aria-label="Social Media Links">
-              <button type="button" className="social-circle" title="Facebook" onClick={() => onNavigate('about')}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" />
-                </svg>
-              </button>
-              <button type="button" className="social-circle" title="YouTube" onClick={() => onNavigate('gallery')}>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.6 28.6 0 0 0 1.96 12a28.6 28.6 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.6 28.6 0 0 0 22.04 12a28.6 28.6 0 0 0-.46-4.81zM9.95 15.02V8.98L15.2 12l-5.25 3.02z" />
-                </svg>
-              </button>
-              <button type="button" className="social-circle" title="Instagram" onClick={() => onNavigate('gallery')}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="2" y="2" width="20" height="20" rx="5" />
-                  <circle cx="12" cy="12" r="4" />
-                  <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-                </svg>
-              </button>
-              <button type="button" className="social-circle" title="X" onClick={() => onNavigate('about')}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M18.244 2H21.5l-7.11 8.13L22.75 22h-6.54l-5.12-6.7L5.23 22H1.97l7.6-8.69L1.5 2h6.7l4.63 6.12L18.24 2zm-1.14 18h1.8L7.23 3.9H5.3L17.1 20z" />
-                </svg>
-              </button>
+            <div style={{ position: 'relative' }}>
+              <div className="win-hero-ring" aria-hidden="true" />
+              <div
+                style={{
+                  position: 'relative',
+                  borderRadius: 24,
+                  overflow: 'hidden',
+                  border: '1px solid rgba(247, 210, 119, 0.55)',
+                  boxShadow: '0 24px 60px rgba(0, 0, 0, 0.68)',
+                  aspectRatio: '16 / 11',
+                  background: '#12051f',
+                }}
+              >
+                <img
+                  src={currentSlide.src}
+                  alt={currentSlide.caption}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 18%' }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 'auto 0 0 0',
+                    padding: '28px 18px 16px',
+                    background: 'linear-gradient(180deg, transparent, rgba(14, 5, 24, 0.94))',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-end',
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <span className="badge badge-purple" style={{ fontSize: '0.65rem', marginBottom: 4 }}>
+                      {currentSlide.tag} · {slideIdx + 1}/{HERO_SLIDES.length}
+                    </span>
+                    <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#fff' }}>{currentSlide.caption}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="nav-hamburger-btn"
+                      style={{ width: 32, height: 32 }}
+                      aria-label="Previous slide"
+                      onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nav-hamburger-btn"
+                      style={{ width: 32, height: 32 }}
+                      aria-label="Next slide"
+                      onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* SCROLLING CATEGORY TICKER */}
-      {marqueeItems.length > 0 && (
-        <div className="slice-marquee" aria-label="Talent categories marquee">
-          <div className="slice-marquee-track">
-            {marqueeItems.map((cat, idx) => (
-              <span key={`${cat.id}-${idx}`} className="slice-marquee-item">
-                <span className="slice-marquee-diamond" />
-                <span>{cat.name}</span>
+      {/* 2. Event Details Bar & Registration Countdown Split */}
+      {currentSeason && (
+        <section className="section" style={{ paddingTop: 4, paddingBottom: 24 }}>
+          <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div className="win-event-strip">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span className="android-quick-icon" style={{ width: 44, height: 44 }}>
+                  <Calendar size={20} />
+                </span>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                    Event Date
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text)' }}>
+                    {formatDateOnly(currentSeason.event_date)}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span className="android-quick-icon" style={{ width: 44, height: 44 }}>
+                  <MapPin size={20} />
+                </span>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                    Venue
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: '0.98rem', color: 'var(--text)' }}>
+                    {currentSeason.venue}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span className="android-quick-icon" style={{ width: 44, height: 44 }}>
+                  <Trophy size={20} />
+                </span>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                    Edition Status
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: '1.02rem', color: 'var(--gold-bright)' }}>
+                    Season {currentSeason.season_number} · {currentSeason.status.toUpperCase()}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="win-split-showcase">
+              <RegistrationTimer season={currentSeason} onWindowChange={onRefreshMeta} />
+
+              <div className="card card-interactive" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                    <span className="badge badge-gold">
+                      <Sparkles size={12} /> Season {currentSeason.season_number} Registration
+                    </span>
+                    <span className={`badge ${currentSeason.is_registration_open ? 'badge-green' : 'badge-crimson'}`}>
+                      {currentSeason.is_registration_open ? 'Open' : 'Closed'}
+                    </span>
+                  </div>
+                  <h2 style={{ margin: '0 0 8px', fontSize: '1.52rem' }}>
+                    {currentSeason.title}
+                  </h2>
+                  <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: '0.92rem' }}>
+                    {websiteContent.season_banner_note || currentSeason.description}
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                    <span>
+                      Online Window: <strong style={{ color: 'var(--text)' }}>{formatDateTime(currentSeason.reg_start)} – {formatDateTime(currentSeason.reg_end)}</strong>
+                    </span>
+                    <span>
+                      Entry Fee: <strong style={{ color: 'var(--gold-bright)' }}>₹{currentSeason.registration_fee}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  <button type="button" className="btn btn-gold btn-sm" onClick={() => onNavigate('register')}>
+                    <UserPlus size={15} /> Register Your Talent
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('seats')}>
+                    <Armchair size={15} /> Book Auditorium Seats
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('vote')}>
+                    <Vote size={15} /> Vote Now
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 3. Statistics Tiles */}
+      <section className="section scroll-reveal" style={{ paddingTop: 6, paddingBottom: 22 }}>
+        <div className="container">
+          <div className="grid-4">
+            <div className="stat-tile card-interactive">
+              <div className="stat-icon"><Award size={20} color="var(--gold-bright)" /></div>
+              <div className="stat-value gold-gradient-text">{stats.total_categories ?? categories.length}</div>
+              <div className="stat-label">Award Categories</div>
+            </div>
+            <div className="stat-tile card-interactive">
+              <div className="stat-icon"><Star size={20} color="var(--gold-bright)" /></div>
+              <div className="stat-value">Season {currentSeason?.season_number || 4}</div>
+              <div className="stat-label">Current Edition</div>
+            </div>
+            <div className="stat-tile card-interactive">
+              <div className="stat-icon"><Users size={20} color="var(--gold-bright)" /></div>
+              <div className="stat-value">{stats.current_participants ?? 0}</div>
+              <div className="stat-label">Verified Nominees</div>
+            </div>
+            <div className="stat-tile card-interactive">
+              <div className="stat-icon"><Vote size={20} color="var(--gold-bright)" /></div>
+              <div className="stat-value">{stats.current_votes ?? 0}</div>
+              <div className="stat-label">Public Votes Cast</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Our Categories Showcase + Full 42-Category Browser */}
+      <section className="section scroll-reveal">
+        <div className="container">
+          <div className="section-header">
+            <div>
+              <span className="badge badge-gold" style={{ marginBottom: 8 }}>42+ Official Honors</span>
+              <h2 className="section-title">Our Categories</h2>
+              <p className="section-sub">
+                From classical Odissi &amp; Sambalpuri folk to cinema, digital creators, technicians, and junior stars.
+              </p>
+            </div>
+            <button type="button" className="btn btn-gold btn-sm" onClick={() => onNavigate('register')}>
+              Choose Category &amp; Apply <ArrowRight size={14} />
+            </button>
+          </div>
+
+          <div className="grid-4" style={{ marginBottom: 22 }}>
+            {QUICK_CATEGORY_TILES.map((t) => {
+              const Icon = t.icon;
+              return (
+                <div
+                  key={t.key}
+                  className="win-cat-card"
+                  onClick={() => {
+                    const matched = groups.find((g) => g.toLowerCase().includes(t.key.toLowerCase()));
+                    setActiveGroup(matched || 'All');
+                    setShowAllCats(true);
+                  }}
+                >
+                  <span className="android-quick-icon" style={{ width: 52, height: 52, margin: '0 auto 12px', borderRadius: 16 }}>
+                    <Icon size={24} />
+                  </span>
+                  <h3 style={{ margin: '0 0 6px', fontSize: '1.12rem' }}>{t.title}</h3>
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t.sub}</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {groups.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setActiveGroup(g)}
+                    className={`nav-item ${activeGroup === g ? 'active' : ''}`}
+                    style={{ border: '1px solid rgba(247,210,119,0.22)', padding: '6px 14px', fontSize: '0.8rem' }}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                Showing {visibleCats.length} of {filteredCats.length} categories
               </span>
+            </div>
+
+            <div className="grid-3" style={{ gap: 10 }}>
+              {visibleCats.map((cat) => (
+                <div key={cat.id} className="card-soft" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{cat.name}</span>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--gold-bright)' }}>{cat.group_name}</span>
+                </div>
+              ))}
+            </div>
+
+            {filteredCats.length > 18 && (
+              <div style={{ marginTop: 14, textAlign: 'center' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setShowAllCats((v) => !v)}
+                >
+                  {showAllCats ? 'Show Compact View' : `View All ${filteredCats.length} Talent Categories`}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Featured Nominees & Voting Highlights */}
+      <section className="section scroll-reveal">
+        <div className="container">
+          <div className="section-header">
+            <div>
+              <span className="badge badge-purple" style={{ marginBottom: 8 }}>Verified Public Ballot</span>
+              <h2 className="section-title">Featured Nominees &amp; Voting Highlights</h2>
+              <p className="section-sub">
+                One phone-verified vote per category determines the winner based on highest public votes.
+              </p>
+            </div>
+            <button type="button" className="btn btn-gold btn-sm" onClick={() => onNavigate('vote')}>
+              <Vote size={15} /> Go to Voting Ballot
+            </button>
+          </div>
+
+          {featuredNominees.length ? (
+            <div className="grid-4">
+              {featuredNominees.map((nom) => (
+                <div key={nom.id} className="card card-interactive" style={{ padding: 16 }}>
+                  <img
+                    src={nom.passport_photo_path || '/assets/mmet-logo.jpg'}
+                    alt={nom.full_name}
+                    loading="lazy"
+                    style={{ width: '100%', height: 170, objectFit: 'cover', borderRadius: 12, marginBottom: 12 }}
+                  />
+                  <span className="badge badge-gold" style={{ fontSize: '0.66rem', marginBottom: 6 }}>
+                    {nom.registration_code}
+                  </span>
+                  <h3 style={{ margin: '0 0 4px', fontSize: '1.02rem' }}>{nom.full_name}</h3>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 8 }}>{nom.category_name}</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ color: 'var(--gold-bright)' }}>{nom.vote_count} Votes</strong>
+                    <button type="button" className="btn btn-outline btn-sm" style={{ padding: '5px 12px' }} onClick={() => onNavigate('vote')}>
+                      Vote
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+              <div>
+                <h3 style={{ margin: '0 0 6px' }}>Season {currentSeason?.season_number || 4} Verified Nominee Roster</h3>
+                <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+                  No verified nominees are listed yet for this season. Artists who complete online registration and Admin payment verification appear here automatically.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button type="button" className="btn btn-gold btn-sm" onClick={() => onNavigate('register')}>
+                  Register Now
+                </button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('voter-login')}>
+                  Voter OTP Login
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 6. Gallery Preview */}
+      <section className="section scroll-reveal">
+        <div className="container">
+          <div className="section-header">
+            <div>
+              <span className="badge badge-gold" style={{ marginBottom: 8 }}>Captured On Stage</span>
+              <h2 className="section-title">Awards Gallery Preview</h2>
+            </div>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('gallery')}>
+              Open Full Gallery &amp; Upload Photos <ArrowRight size={14} />
+            </button>
+          </div>
+          <div className="grid-4">
+            {HERO_SLIDES.slice(0, 4).map((s) => (
+              <div
+                key={s.src}
+                className="card card-interactive"
+                style={{ padding: 10, cursor: 'pointer' }}
+                onClick={() => onNavigate('gallery')}
+              >
+                <img
+                  src={s.src}
+                  alt={s.caption}
+                  loading="lazy"
+                  style={{ width: '100%', height: 180, objectFit: 'cover', borderRadius: 12, marginBottom: 10 }}
+                />
+                <div style={{ fontSize: '0.86rem', fontWeight: 700 }}>{s.caption}</div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--gold-bright)' }}>{s.tag}</div>
+              </div>
             ))}
           </div>
         </div>
-      )}
+      </section>
 
-      {/* SEASON TIMELINE */}
+      {/* 7. Announcements & Rating Feedback */}
       <section className="section">
+        <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          {announcements.length > 0 && (
+            <div className="card scroll-reveal">
+              <h3 style={{ margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Megaphone size={18} color="var(--gold)" /> Official Trust Announcements
+              </h3>
+              <div className="grid-3">
+                {announcements.slice(0, 3).map((a) => (
+                  <div key={a.id} className="card-soft">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
+                      <strong style={{ color: 'var(--gold-bright)', fontSize: '0.92rem' }}>{a.title}</strong>
+                      {a.tag && <span className="badge badge-purple" style={{ fontSize: '0.62rem' }}>{a.tag}</span>}
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)' }}>{a.message}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <RatingFeedbackSection meta={meta} onRefreshMeta={onRefreshMeta} />
+        </div>
+      </section>
+
+      {/* 8. Annual Season Journey */}
+      <section className="section scroll-reveal">
         <div className="container">
           <div className="section-header">
             <div>
               <h2 className="section-title">Annual Season Journey</h2>
-              <p className="section-sub">
-                Held every year season-wise. Explore completed editions and current awards program milestones.
-              </p>
+              <p className="section-sub">Held every year season-wise — explore completed editions and Season 4.</p>
             </div>
-            <button className="btn btn-outline btn-sm" onClick={() => onNavigate('seasons')}>
-              View Full Season Archive <ArrowRight size={15} />
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('seasons')}>
+              View Season Archive <ArrowRight size={14} />
             </button>
           </div>
-
-          <div className="grid-3">
+          <div className="grid-4">
             {[...seasons]
               .sort((a, b) => a.season_number - b.season_number)
               .map((s) => (
                 <div
                   key={s.id}
                   className="card card-interactive"
-                  style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}
+                  style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10 }}
+                  onClick={() => goSeason(s.id)}
                 >
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                       <span className="badge badge-gold">Season {s.season_number}</span>
-                      {s.status === 'completed' ? (
-                        <span className="badge badge-green">
-                          <CheckCircle2 size={12} /> Completed
-                        </span>
-                      ) : (
-                        <span className="badge badge-crimson">
-                          <Clock size={12} /> {s.status}
-                        </span>
-                      )}
+                      <span className={`badge ${s.status === 'completed' ? 'badge-green' : 'badge-crimson'}`}>
+                        {s.status}
+                      </span>
                     </div>
-                    <h3 style={{ marginBottom: 6, fontSize: '1.1rem' }}>{s.title}</h3>
-                    <p style={{ margin: '0 0 10px', fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                      {s.subtitle || s.description}
-                    </p>
+                    <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem' }}>{s.title}</h3>
+                    <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>{s.description}</p>
                   </div>
-                  <div style={{ borderTop: '1px solid rgba(216,180,254,0.16)', paddingTop: 12, fontSize: '0.83rem', color: 'var(--text-muted)' }}>
-                    <div>
-                      <strong style={{ color: 'var(--gold-bright)' }}>Event Date:</strong> {formatDateOnly(s.event_date)}
-                    </div>
-                    <div>
-                      <strong style={{ color: 'var(--gold-bright)' }}>Venue:</strong> {s.venue}
-                    </div>
+                  <div style={{ fontSize: '0.79rem', color: 'var(--gold-bright)', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
+                    <div>Date: {formatDateOnly(s.event_date)}</div>
+                    <div style={{ color: 'var(--text-muted)' }}>{s.venue}</div>
                   </div>
                 </div>
               ))}
@@ -493,73 +968,27 @@ export default function HomePage({ meta, onNavigate, onRefreshMeta }) {
         </div>
       </section>
 
-      {/* ALL 42 TALENT CATEGORIES */}
-      <section className="section">
+      {/* 9. Founder Spotlight */}
+      <section className="section scroll-reveal">
         <div className="container">
-          <div className="section-header">
+          <div className="card" style={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 240px) minmax(0, 1fr)', gap: 24, alignItems: 'center' }}>
+            <img
+              src={founder.photo || '/assets/founder.jpg'}
+              alt={founder.name}
+              loading="lazy"
+              style={{ width: '100%', height: 250, objectFit: 'cover', borderRadius: 16, border: '2px solid var(--gold)' }}
+            />
             <div>
-              <h2 className="section-title">All {categories.length} Talent Categories</h2>
-              <p className="section-sub">
-                Actors, singers, dancers, directors, folk artists, junior stars, YouTubers, and influencers compete in dedicated categories—each category awards its winner by highest public votes.
+              <span className="badge badge-gold" style={{ marginBottom: 10 }}>Organizer &amp; Managing Trustee</span>
+              <h2 style={{ margin: '0 0 6px' }}>{founder.name}</h2>
+              <p style={{ margin: '0 0 12px', color: 'var(--gold-bright)', fontWeight: 600 }}>
+                {founder.title} · {founder.role_note}
               </p>
-            </div>
-            <button className="btn btn-gold btn-sm" onClick={() => onNavigate('register')}>
-              <UserPlus size={15} /> Register Now
-            </button>
-          </div>
-
-          <div className="grid-3">
-            {groupedCategories.map(([group, items]) => (
-              <div key={group} className="card card-interactive">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--gold-bright)' }}>{group}</h3>
-                  <span className="badge badge-muted">{items.length}</span>
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {items.map((cat) => (
-                    <span
-                      key={cat.id}
-                      style={{
-                        fontSize: '0.78rem',
-                        padding: '4px 9px',
-                        borderRadius: 999,
-                        background: 'rgba(168, 85, 247, 0.14)',
-                        border: '1px solid rgba(216, 180, 254, 0.18)',
-                        color: 'var(--text)',
-                      }}
-                    >
-                      {cat.name}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* FOUNDER & TRUST SPOTLIGHT */}
-      <section className="section">
-        <div className="container">
-          <div className="card card-interactive grid-2" style={{ alignItems: 'center', gap: 28 }}>
-            <div className="founder-photo-wrap">
-              <img src="/assets/founder.jpg" alt={founder?.name || 'Santosh Kumar Bacha (Supreet)'} />
-            </div>
-            <div>
-              <span className="badge badge-gold" style={{ marginBottom: 10 }}>
-                <Award size={13} /> Managing Trustee / Founder
-              </span>
-              <h2 className="section-title" style={{ marginBottom: 6 }}>
-                {founder?.name || 'Santosh Kumar Bacha (Supreet)'}
-              </h2>
-              <p style={{ color: 'var(--gold-bright)', fontWeight: 600, fontSize: '0.92rem', margin: '0 0 12px' }}>
-                Present — Vice President of Zilla Kala Sanskruti Sangha Rayagada · Founder of Trust
+              <p style={{ margin: '0 0 16px', color: 'var(--text-muted)' }}>
+                Maa Majhighariani Entertainment Trust empowers Odia cinema, music, folk artists, content creators, and young prodigies through a transparent annual awards platform in Rayagada, Odisha.
               </p>
-              <p style={{ color: 'var(--text-muted)', marginBottom: 18 }}>
-                Under the leadership of Maa Majhighariani Entertainment Trust, Rayagada Talented Awards promotes regional language, art, folk culture, and GIT-recognized tribal heritage (Kapadagunda &amp; Idtal) while empowering hidden and emerging artists every season.
-              </p>
-              <button className="btn btn-outline" onClick={() => onNavigate('about')}>
-                Read About Us &amp; Contact Trust <ArrowRight size={16} />
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('about')}>
+                About MMET &amp; Contact Trust <ArrowRight size={14} />
               </button>
             </div>
           </div>

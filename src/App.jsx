@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiRequest, setAdminToken } from './api.js';
+import { useDeviceInterface, useScrollReveal } from './lib/useDeviceInterface.js';
+import AmbientBackdrop from './components/AmbientBackdrop.jsx';
 import Navbar from './components/Navbar.jsx';
+import AndroidBottomNav from './components/AndroidBottomNav.jsx';
 import Footer from './components/Footer.jsx';
 import HomePage from './pages/HomePage.jsx';
 import SeasonsPage from './pages/SeasonsPage.jsx';
@@ -36,6 +39,9 @@ export default function App() {
   const [voterHistory, setVoterHistory] = useState([]);
   const [admin, setAdmin] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { uiMode } = useDeviceInterface();
+
+  useScrollReveal(`${page}-${uiMode}-${meta?.seasons?.length || 0}`);
 
   const navigate = useCallback((nextPage) => {
     if (!VALID_PAGES.has(nextPage)) return;
@@ -124,13 +130,17 @@ export default function App() {
 
   return (
     <>
-      <div className="site-bg-backdrop" aria-hidden="true">
-        <div className="site-bg-photo" />
-        <div className="site-bg-overlay" />
-      </div>
+      <AmbientBackdrop />
 
       <div className="site-foreground">
-        <Navbar page={page} onNavigate={navigate} voter={voter} admin={admin} />
+        <Navbar
+          page={page}
+          onNavigate={navigate}
+          voter={voter}
+          admin={admin}
+          uiMode={uiMode}
+          announcements={meta?.announcements || []}
+        />
 
       <main style={{ flex: 1 }}>
         {loading && !meta ? (
@@ -139,7 +149,14 @@ export default function App() {
           </div>
         ) : (
           <div key={page} className="page-slice-enter">
-            {page === 'home' && <HomePage meta={meta} onNavigate={navigate} onRefreshMeta={refreshMeta} />}
+            {page === 'home' && (
+              <HomePage
+                meta={meta}
+                uiMode={uiMode}
+                onNavigate={navigate}
+                onRefreshMeta={refreshMeta}
+              />
+            )}
             {page === 'seasons' && <SeasonsPage meta={meta} onNavigate={navigate} />}
             {page === 'register' && (
               <RegisterPage meta={meta} onRefreshMeta={refreshMeta} onNavigate={navigate} />
@@ -164,12 +181,13 @@ export default function App() {
                 onNavigate={navigate}
               />
             )}
-            {page === 'gallery' && <GalleryPage meta={meta} />}
+            {page === 'gallery' && <GalleryPage meta={meta} uiMode={uiMode} />}
             {page === 'about' && <AboutContactPage meta={meta} />}
             {page === 'admin' && (
               <AdminPage
                 meta={meta}
                 admin={admin}
+                uiMode={uiMode}
                 onRefreshAdmin={refreshAdmin}
                 onRefreshMeta={refreshMeta}
               />
@@ -178,7 +196,15 @@ export default function App() {
         )}
       </main>
 
-      <Footer onNavigate={navigate} />
+      <Footer onNavigate={navigate} meta={meta} />
+      {uiMode === 'android' && (
+        <AndroidBottomNav
+          currentPage={page}
+          onNavigate={navigate}
+          voter={voter}
+          admin={admin}
+        />
+      )}
       </div>
     </>
   );

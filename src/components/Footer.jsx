@@ -1,7 +1,11 @@
 import React from 'react';
 import { Phone, Mail, MapPin, Award } from 'lucide-react';
 
-export default function Footer({ onNavigate }) {
+export default function Footer({ onNavigate, meta }) {
+  const contact = meta?.contact || {};
+  const phone = contact.phone || '+91 95565 78513';
+  const email = contact.email || 'mmetrgda@gmail.com';
+  const address = contact.address || 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha';
   return (
     <footer className="footer">
       <div className="container">
@@ -66,15 +70,15 @@ export default function Footer({ onNavigate }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Phone size={15} color="var(--gold)" />
-                <span>+91 95565 78513</span>
+                <span>{phone}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Mail size={15} color="var(--gold)" />
-                <span>mmetrgda@gmail.com</span>
+                <span>{email}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                 <MapPin size={15} color="var(--gold)" style={{ marginTop: 3, flexShrink: 0 }} />
-                <span>Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha</span>
+                <span>{address}</span>
               </div>
             </div>
           </div>

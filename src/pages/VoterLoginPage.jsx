@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   UserCheck,
   ArrowRight,
+  Edit3,
+  Save,
 } from 'lucide-react';
 import { apiRequest, setVoterToken, formatDateTime } from '../api.js';
 
@@ -18,6 +20,9 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [profileMsg, setProfileMsg] = useState('');
   const [demoOtpHint, setDemoOtpHint] = useState('');
   const [authStatus, setAuthStatus] = useState(null);
 
@@ -84,6 +89,27 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
     setVoterToken('');
     await onRefreshVoter();
     setNotice('Signed out of your voter profile.');
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setError('');
+    setProfileMsg('');
+    setBusy(true);
+    try {
+      const res = await apiRequest('/api/voter/profile', {
+        method: 'PATCH',
+        auth: 'voter',
+        body: { full_name: editName.trim() },
+      });
+      setEditingProfile(false);
+      setProfileMsg(res.message || 'Voter profile updated successfully!');
+      await onRefreshVoter();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -252,6 +278,18 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
                       {currentSeasonVotes} / {totalCategories}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setEditName(voter.full_name || '');
+                      setEditingProfile((v) => !v);
+                      setProfileMsg('');
+                      setError('');
+                    }}
+                  >
+                    <Edit3 size={14} /> {editingProfile ? 'Cancel Edit' : 'Edit Profile'}
+                  </button>
                   <button className="btn btn-gold" onClick={() => onNavigate('vote')}>
                     <Vote size={15} /> Open Voting Ballot
                   </button>
@@ -260,6 +298,40 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
                   </button>
                 </div>
               </div>
+
+              {profileMsg && (
+                <div className="alert alert-success" style={{ marginTop: 12 }}>
+                  <CheckCircle2 size={16} /> <span>{profileMsg}</span>
+                </div>
+              )}
+              {error && voter && (
+                <div className="alert alert-error" style={{ marginTop: 12 }}>
+                  <AlertCircle size={16} /> <span>{error}</span>
+                </div>
+              )}
+
+              {editingProfile && (
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="card-soft"
+                  style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}
+                >
+                  <div className="form-field" style={{ flex: '1 1 240px' }}>
+                    <label className="form-label">Update Full Name *</label>
+                    <input
+                      className="input"
+                      required
+                      minLength={2}
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      placeholder="Enter your full name"
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-gold btn-sm" disabled={busy}>
+                    <Save size={14} /> {busy ? 'Saving...' : 'Save Name'}
+                  </button>
+                </form>
+              )}
             </div>
 
             <div className="card">

@@ -165,6 +165,79 @@ function formatSqliteSeatBooking(b) {
   return { ...b, seats, approval_state, payment_txn_display: txnDisplay };
 }
 
+const DEFAULT_SQLITE_CONTENT = {
+  announcements: [
+    {
+      id: 'ann-s4-launch',
+      title: 'Rayagada Talented Awards — Season 4 Announced',
+      message: 'Season 4 takes place on 1 January 2027 at Rayagada Grand Cultural Stage, Rayagada, Odisha across 42 talent categories.',
+      tag: 'Season 4',
+      created_at: '2026-12-11T18:00:00.000Z',
+    },
+  ],
+  ratings: [],
+  website_content: {
+    hero_subtitle:
+      'The premier annual awards platform honoring social media creators, filmmakers, singers, dancers, folk artists, technicians, and junior stars across 42 talent categories.',
+    season_banner_note: 'Discovering regional talent & preserving Odisha cultural heritage.',
+    contact_phone: '+91 95565 78513',
+    contact_email: 'mmetrgda@gmail.com',
+    contact_address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+  },
+};
+
+function getSqliteSiteContent() {
+  const row = db.prepare("SELECT value FROM site_settings WHERE key = 'site_content'").get();
+  if (!row) return JSON.parse(JSON.stringify(DEFAULT_SQLITE_CONTENT));
+  try {
+    const parsed = JSON.parse(row.value);
+    return {
+      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : DEFAULT_SQLITE_CONTENT.announcements,
+      ratings: Array.isArray(parsed.ratings) ? parsed.ratings : [],
+      website_content: { ...DEFAULT_SQLITE_CONTENT.website_content, ...(parsed.website_content || {}) },
+    };
+  } catch {
+    return JSON.parse(JSON.stringify(DEFAULT_SQLITE_CONTENT));
+  }
+}
+
+function saveSqliteSiteContent(next) {
+  db.prepare(
+    `INSERT INTO site_settings (key, value) VALUES ('site_content', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(JSON.stringify(next));
+  return next;
+}
+
+function getSqliteGalleryMeta() {
+  const row = db.prepare("SELECT value FROM site_settings WHERE key = 'gallery_meta'").get();
+  if (!row) return {};
+  try {
+    return JSON.parse(row.value) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSqliteGalleryMeta(next) {
+  db.prepare(
+    `INSERT INTO site_settings (key, value) VALUES ('gallery_meta', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(JSON.stringify(next || {}));
+  return next;
+}
+
+function summarizeSqliteRatings(ratings = []) {
+  const count = ratings.length;
+  const sum = ratings.reduce((acc, r) => acc + Number(r.stars || 0), 0);
+  const average = count > 0 ? Math.round((sum / count) * 10) / 10 : 0;
+  return {
+    average,
+    count,
+    items: ratings.slice(0, 30).map(({ contact_key, ...rest }) => rest),
+  };
+}
+
 app.get('/api/meta', (_req, res) => {
   const seasons = db
     .prepare('SELECT * FROM seasons ORDER BY season_number DESC')
@@ -188,6 +261,20 @@ app.get('/api/meta', (_req, res) => {
       : 0,
   };
 
+  const siteContent = getSqliteSiteContent();
+  const wc = siteContent.website_content;
+  const featured_nominees = currentSeason
+    ? db
+        .prepare(
+          `SELECT p.id, p.full_name, p.category_id, p.registration_code, p.passport_photo_path, c.name AS category_name
+           FROM participants p
+           JOIN categories c ON c.id = p.category_id
+           WHERE p.season_id = ? AND p.payment_status = 'paid' AND p.approval_status = 'approved'
+           LIMIT 6`
+        )
+        .all(currentSeason.id)
+    : [];
+
   res.json({
     show_name: 'Rayagada Talented Awards',
     organizer: 'Maa Majhighariani Entertainment Trust',
@@ -198,10 +285,14 @@ app.get('/api/meta', (_req, res) => {
       photo: '/assets/founder.jpg',
     },
     contact: {
-      phone: '+91 95565 78513',
-      email: 'mmetrgda@gmail.com',
-      address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+      phone: wc.contact_phone || '+91 95565 78513',
+      email: wc.contact_email || 'mmetrgda@gmail.com',
+      address: wc.contact_address || 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
     },
+    website_content: wc,
+    announcements: siteContent.announcements,
+    ratings_summary: summarizeSqliteRatings(siteContent.ratings),
+    featured_nominees,
     seasons,
     currentSeason,
     categories,
@@ -624,6 +715,16 @@ app.post('/api/votes', requireVoter, (req, res) => {
 // GALLERY & CONTACT
 // ==========================================
 
+app.patch('/api/voter/profile', requireVoter, (req, res) => {
+  const cleanName = String(req.body?.full_name || '').trim();
+  if (cleanName.length < 2) {
+    return res.status(400).json({ error: 'Full name must be at least 2 characters.' });
+  }
+  db.prepare('UPDATE voters SET full_name = ? WHERE id = ?').run(cleanName, req.voter.id);
+  const updated = db.prepare('SELECT * FROM voters WHERE id = ?').get(req.voter.id);
+  res.json({ voter: updated, message: 'Voter profile updated successfully.' });
+});
+
 app.get('/api/gallery', (req, res) => {
   const seasonId = req.query.season_id ? Number(req.query.season_id) : null;
   let sql = `
@@ -637,8 +738,66 @@ app.get('/api/gallery', (req, res) => {
     params.push(seasonId);
   }
   sql += ' ORDER BY g.created_at DESC, g.id DESC';
-  const images = db.prepare(sql).all(...params);
+  const galMeta = getSqliteGalleryMeta();
+  const images = db
+    .prepare(sql)
+    .all(...params)
+    .map((g) => ({
+      ...g,
+      approval_status: galMeta[String(g.id)]?.approval_status || 'approved',
+      uploaded_by: galMeta[String(g.id)]?.uploaded_by || 'Administrator',
+    }))
+    .filter((g) => g.approval_status === 'approved');
   res.json({ images });
+});
+
+app.post('/api/gallery/submit', upload.single('gallery_image'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Image file is required.' });
+    const title = String(req.body?.title || '').trim();
+    const uploader = String(req.body?.uploaded_by || '').trim();
+    if (!title || !uploader) return res.status(400).json({ error: 'Photo title and your name are required.' });
+    const imagePath = await normalizeDiskFile(req.file, 'gallery');
+    const inserted = db
+      .prepare('INSERT INTO gallery_images (season_id, title, caption, tag, image_path) VALUES (?, ?, ?, ?, ?)')
+      .run(req.body.season_id ? Number(req.body.season_id) : null, title, String(req.body?.caption || '').trim(), String(req.body?.tag || 'Community').trim(), imagePath);
+    const id = Number(inserted.lastInsertRowid);
+    const galMeta = getSqliteGalleryMeta();
+    galMeta[String(id)] = { approval_status: 'pending', uploaded_by: uploader };
+    saveSqliteGalleryMeta(galMeta);
+    const item = db.prepare('SELECT * FROM gallery_images WHERE id = ?').get(id);
+    res.status(201).json({ ok: true, image: { ...item, ...galMeta[String(id)] }, message: 'Photo uploaded! It will appear in the gallery after Admin approval.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ratings', (req, res) => {
+  const { reviewer_name, contact, stars, comment } = req.body || {};
+  const cleanName = String(reviewer_name || '').trim();
+  const cleanContact = String(contact || '').trim().toLowerCase();
+  const cleanComment = String(comment || '').trim();
+  const numStars = Number(stars);
+  if (cleanName.length < 2) return res.status(400).json({ error: 'Please enter your name.' });
+  if (!cleanContact || cleanContact.length < 5) return res.status(400).json({ error: 'Valid phone or email is required.' });
+  if (!Number.isInteger(numStars) || numStars < 1 || numStars > 5) return res.status(400).json({ error: 'Rating must be 1 to 5 stars.' });
+  if (cleanComment.length < 4) return res.status(400).json({ error: 'Please write brief feedback.' });
+  const contactKey = /^\+?\d[\d\s-]{8,}$/.test(cleanContact) ? normalizePhone(cleanContact) : cleanContact;
+  const content = getSqliteSiteContent();
+  if (content.ratings.some((r) => r.contact_key === contactKey)) {
+    return res.status(409).json({ error: 'You have already submitted a rating with this phone/email.' });
+  }
+  const item = {
+    id: `rat-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+    reviewer_name: cleanName,
+    contact_key: contactKey,
+    stars: numStars,
+    comment: cleanComment.slice(0, 500),
+    created_at: new Date().toISOString(),
+  };
+  content.ratings.unshift(item);
+  saveSqliteSiteContent(content);
+  res.status(201).json({ ok: true, ratings_summary: summarizeSqliteRatings(content.ratings), message: 'Thank you for rating Rayagada Talented Awards!' });
 });
 
 app.post('/api/contact', (req, res) => {
@@ -748,6 +907,7 @@ app.post('/api/admin/logout', (req, res) => {
 
 app.get('/api/admin/overview', requireAdmin, (req, res) => {
   const seasons = db.prepare('SELECT * FROM seasons ORDER BY season_number DESC').all().map(enrichSeason);
+  const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all();
   const participants = db
     .prepare(
       `SELECT p.*, c.name AS category_name, s.season_number, s.title AS season_title,
@@ -758,10 +918,90 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
        ORDER BY p.created_at DESC, p.id DESC`
     )
     .all();
+  const voters = db.prepare('SELECT id, full_name, phone, phone_verified, created_at FROM voters ORDER BY created_at DESC').all();
   const messages = db.prepare('SELECT * FROM contact_messages ORDER BY created_at DESC').all();
-  const votersCount = db.prepare('SELECT COUNT(*) AS count FROM voters').get().count;
+  const siteContent = getSqliteSiteContent();
 
-  res.json({ seasons, participants, messages, voters_count: votersCount });
+  res.json({
+    seasons,
+    categories,
+    participants,
+    voters,
+    voters_count: voters.length,
+    messages,
+    announcements: siteContent.announcements,
+    ratings: summarizeSqliteRatings(siteContent.ratings),
+    website_content: siteContent.website_content,
+  });
+});
+
+app.patch('/api/admin/voters/:id/verify', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const val = req.body?.phone_verified ? 1 : 0;
+  db.prepare('UPDATE voters SET phone_verified = ? WHERE id = ?').run(val, id);
+  const updated = db.prepare('SELECT * FROM voters WHERE id = ?').get(id);
+  res.json({ ok: true, voter: updated });
+});
+
+app.post('/api/admin/categories', requireAdmin, (req, res) => {
+  const cleanName = String(req.body?.name || '').trim();
+  const cleanGroup = String(req.body?.group_name || '').trim() || 'Special Categories';
+  if (!cleanName) return res.status(400).json({ error: 'Category name is required.' });
+  const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 42) AS m FROM categories').get().m;
+  try {
+    const ins = db.prepare('INSERT INTO categories (name, group_name, sort_order) VALUES (?, ?, ?)').run(cleanName, cleanGroup, maxOrder + 1);
+    const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(Number(ins.lastInsertRowid));
+    res.status(201).json({ ok: true, category: cat, message: `Category "${cleanName}" added.` });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/categories/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const used = db.prepare('SELECT COUNT(*) AS c FROM participants WHERE category_id = ?').get(id).c;
+  if (used > 0) return res.status(409).json({ error: 'Cannot delete a category that already has participant registrations.' });
+  db.prepare('DELETE FROM categories WHERE id = ?').run(id);
+  res.json({ ok: true, message: 'Category removed.' });
+});
+
+app.post('/api/admin/announcements', requireAdmin, (req, res) => {
+  const t = String(req.body?.title || '').trim();
+  const m = String(req.body?.message || '').trim();
+  if (!t || !m) return res.status(400).json({ error: 'Announcement title and message are required.' });
+  const content = getSqliteSiteContent();
+  const item = { id: `ann-${Date.now().toString(36)}`, title: t, message: m, tag: String(req.body?.tag || 'Official').trim(), created_at: new Date().toISOString() };
+  content.announcements.unshift(item);
+  saveSqliteSiteContent(content);
+  res.status(201).json({ ok: true, announcement: item, message: 'Announcement published.' });
+});
+
+app.delete('/api/admin/announcements/:id', requireAdmin, (req, res) => {
+  const content = getSqliteSiteContent();
+  content.announcements = content.announcements.filter((a) => a.id !== req.params.id);
+  saveSqliteSiteContent(content);
+  res.json({ ok: true, message: 'Announcement deleted.' });
+});
+
+app.delete('/api/admin/ratings/:id', requireAdmin, (req, res) => {
+  const content = getSqliteSiteContent();
+  content.ratings = content.ratings.filter((r) => r.id !== req.params.id);
+  saveSqliteSiteContent(content);
+  res.json({ ok: true, message: 'Rating removed.' });
+});
+
+app.patch('/api/admin/website-content', requireAdmin, (req, res) => {
+  const content = getSqliteSiteContent();
+  const cur = content.website_content;
+  content.website_content = {
+    hero_subtitle: String(req.body?.hero_subtitle ?? cur.hero_subtitle).trim(),
+    season_banner_note: String(req.body?.season_banner_note ?? cur.season_banner_note).trim(),
+    contact_phone: String(req.body?.contact_phone ?? cur.contact_phone).trim(),
+    contact_email: String(req.body?.contact_email ?? cur.contact_email).trim(),
+    contact_address: String(req.body?.contact_address ?? cur.contact_address).trim(),
+  };
+  saveSqliteSiteContent(content);
+  res.json({ ok: true, website_content: content.website_content, message: 'Website content updated.' });
 });
 
 app.post('/api/admin/seasons', requireAdmin, (req, res) => {
@@ -1002,23 +1242,66 @@ app.post('/api/admin/seasons/:id/finalize-winners', requireAdmin, (req, res) => 
   });
 });
 
-app.post('/api/admin/gallery', requireAdmin, upload.single('gallery_image'), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: 'Image file is required.' });
-  }
-  const { season_id, title, caption = '', tag = 'Event' } = req.body;
-  if (!title?.trim()) {
-    return res.status(400).json({ error: 'Image title is required.' });
-  }
-  const imagePath = `/uploads/gallery/${req.file.filename}`;
-  const inserted = db
+app.get('/api/admin/gallery', requireAdmin, (req, res) => {
+  const galMeta = getSqliteGalleryMeta();
+  const images = db
     .prepare(
-      'INSERT INTO gallery_images (season_id, title, caption, tag, image_path) VALUES (?, ?, ?, ?, ?)'
+      `SELECT g.*, s.season_number, s.title AS season_title
+       FROM gallery_images g
+       LEFT JOIN seasons s ON s.id = g.season_id
+       ORDER BY g.created_at DESC, g.id DESC`
     )
-    .run(season_id ? Number(season_id) : null, title.trim(), caption.trim(), tag.trim(), imagePath);
+    .all()
+    .map((g) => ({
+      ...g,
+      approval_status: galMeta[String(g.id)]?.approval_status || 'approved',
+      uploaded_by: galMeta[String(g.id)]?.uploaded_by || 'Administrator',
+    }));
+  res.json({ images });
+});
 
-  const item = db.prepare('SELECT * FROM gallery_images WHERE id = ?').get(Number(inserted.lastInsertRowid));
-  res.status(201).json({ image: item, message: 'Gallery photo uploaded.' });
+app.post('/api/admin/gallery', requireAdmin, upload.single('gallery_image'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Image file is required.' });
+    }
+    const { season_id, title, caption = '', tag = 'Event' } = req.body;
+    if (!title?.trim()) {
+      return res.status(400).json({ error: 'Image title is required.' });
+    }
+    const imagePath = await normalizeDiskFile(req.file, 'gallery');
+    const inserted = db
+      .prepare(
+        'INSERT INTO gallery_images (season_id, title, caption, tag, image_path) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(season_id ? Number(season_id) : null, title.trim(), caption.trim(), tag.trim(), imagePath);
+
+    const item = db.prepare('SELECT * FROM gallery_images WHERE id = ?').get(Number(inserted.lastInsertRowid));
+    res.status(201).json({ image: item, message: 'Gallery photo uploaded.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/gallery/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM gallery_images WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Gallery item not found.' });
+  const { title, caption, tag, season_id, approval_status } = req.body || {};
+  db.prepare('UPDATE gallery_images SET title = ?, caption = ?, tag = ?, season_id = ? WHERE id = ?').run(
+    title !== undefined ? String(title).trim() : existing.title,
+    caption !== undefined ? String(caption).trim() : existing.caption,
+    tag !== undefined ? String(tag).trim() : existing.tag,
+    season_id !== undefined ? (season_id ? Number(season_id) : null) : existing.season_id,
+    id
+  );
+  if (approval_status && ['approved', 'pending', 'rejected'].includes(approval_status)) {
+    const galMeta = getSqliteGalleryMeta();
+    galMeta[String(id)] = { ...(galMeta[String(id)] || {}), approval_status };
+    saveSqliteGalleryMeta(galMeta);
+  }
+  const updated = db.prepare('SELECT * FROM gallery_images WHERE id = ?').get(id);
+  res.json({ ok: true, image: updated, message: 'Gallery photo updated.' });
 });
 
 app.delete('/api/admin/gallery/:id', requireAdmin, (req, res) => {

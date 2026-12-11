@@ -198,6 +198,24 @@ function createInitialState() {
     seats_by_season,
     seat_bookings: [],
     payment_qr: { registration_qr_url: '', seat_booking_qr_url: '', upi_id: 'mmetrgda@upi', updated_at: null },
+    announcements: [
+      {
+        id: 'ann-s4-launch',
+        title: 'Rayagada Talented Awards — Season 4 Announced',
+        message: 'Season 4 takes place on 1 January 2027 at Rayagada Grand Cultural Stage, Rayagada, Odisha across 42 talent categories.',
+        tag: 'Season 4',
+        created_at: '2026-12-11T18:00:00.000Z',
+      },
+    ],
+    ratings: [],
+    website_content: {
+      hero_subtitle:
+        'The premier annual awards platform honoring social media creators, filmmakers, singers, dancers, folk artists, technicians, and junior stars across 42 talent categories.',
+      season_banner_note: 'Discovering regional talent & preserving Odisha cultural heritage.',
+      contact_phone: '+91 95565 78513',
+      contact_email: 'mmetrgda@gmail.com',
+      contact_address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+    },
     otps: {},
     sessions: {},
     nextId: 1000,
@@ -332,6 +350,24 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
       ? state.participants.filter((p) => p.season_id === currentSeason.id && p.payment_status === 'paid' && p.approval_status === 'approved').length
       : 0;
     const current_votes = currentSeason ? state.votes.filter((v) => v.season_id === currentSeason.id).length : 0;
+    const wc = state.website_content || {};
+    const ratings = Array.isArray(state.ratings) ? state.ratings : [];
+    const avgRating = ratings.length ? Number((ratings.reduce((acc, r) => acc + Number(r.stars || 0), 0) / ratings.length).toFixed(1)) : 0;
+    const featured_nominees = currentSeason
+      ? state.participants
+          .filter((p) => p.season_id === currentSeason.id && p.payment_status === 'paid' && p.approval_status === 'approved')
+          .map((p) => ({
+            id: p.id,
+            full_name: p.full_name,
+            registration_code: p.registration_code,
+            category_id: p.category_id,
+            category_name: state.categories.find((c) => c.id === p.category_id)?.name || '',
+            passport_photo_path: p.passport_photo_path,
+            vote_count: state.votes.filter((v) => v.participant_id === p.id && v.season_id === currentSeason.id).length,
+          }))
+          .sort((a, b) => b.vote_count - a.vote_count)
+          .slice(0, 8)
+      : [];
     return {
       show_name: 'Rayagada Talented Awards',
       organizer: 'Maa Majhighariani Entertainment Trust',
@@ -342,10 +378,14 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
         photo: '/assets/founder.jpg',
       },
       contact: {
-        phone: '+91 95565 78513',
-        email: 'mmetrgda@gmail.com',
-        address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+        phone: wc.contact_phone || '+91 95565 78513',
+        email: wc.contact_email || 'mmetrgda@gmail.com',
+        address: wc.contact_address || 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
       },
+      website_content: wc,
+      announcements: state.announcements || [],
+      ratings_summary: { average: avgRating, count: ratings.length, items: ratings.slice(0, 12) },
+      featured_nominees,
       seasons,
       currentSeason,
       categories: state.categories,
@@ -535,10 +575,44 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     return { voter, history };
   }
 
+  if (pathname === '/api/voter/profile' && method === 'PATCH') {
+    const sess = state.sessions[token];
+    if (!sess || sess.role !== 'voter') fail('Voter login required.');
+    const voter = state.voters.find((v) => v.id === sess.subject_id);
+    if (!voter) fail('Voter profile not found.');
+    const name = String(data.full_name || '').trim();
+    if (name.length < 2) fail('Please enter your full name.');
+    voter.full_name = name;
+    saveState(state);
+    return { voter, message: 'Voter profile updated successfully.' };
+  }
+
   if (pathname === '/api/voter/logout' && method === 'POST') {
     delete state.sessions[token];
     saveState(state);
     return { ok: true };
+  }
+
+  if (pathname === '/api/ratings' && method === 'POST') {
+    const stars = Number(data.stars);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) fail('Please choose a rating between 1 and 5 stars.');
+    const contactKey = String(data.contact || '').trim().toLowerCase();
+    if (!contactKey) fail('Mobile number or email is required to prevent duplicate ratings.');
+    if (!Array.isArray(state.ratings)) state.ratings = [];
+    if (state.ratings.some((r) => String(r.contact || '').toLowerCase() === contactKey)) {
+      fail('You have already submitted a rating with this phone/email.');
+    }
+    state.ratings.unshift({
+      id: `rate-${++state.nextId}`,
+      reviewer_name: String(data.reviewer_name || 'Guest').trim(),
+      contact: contactKey,
+      stars,
+      comment: String(data.comment || '').trim(),
+      created_at: new Date().toISOString(),
+    });
+    saveState(state);
+    const avg = Number((state.ratings.reduce((a, r) => a + Number(r.stars || 0), 0) / state.ratings.length).toFixed(1));
+    return { ok: true, ratings_summary: { average: avg, count: state.ratings.length, items: state.ratings.slice(0, 12) }, message: 'Thank you! Your rating & feedback have been submitted.' };
   }
 
   if (pathname === '/api/votes' && method === 'POST') {
@@ -561,13 +635,31 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
   if (pathname === '/api/gallery' && method === 'GET') {
     const sid = query.get('season_id') ? Number(query.get('season_id')) : null;
     const images = state.gallery_images
+      .filter((g) => g.approval_status !== 'pending' && g.approval_status !== 'rejected')
       .filter((g) => !sid || g.season_id === sid)
       .map((g) => {
         const s = state.seasons.find((x) => x.id === g.season_id);
-        return { ...g, season_number: s?.season_number, season_title: s?.title };
+        return { ...g, approval_status: g.approval_status || 'approved', season_number: s?.season_number, season_title: s?.title };
       })
       .reverse();
     return { images };
+  }
+
+  if (pathname === '/api/gallery/submit' && method === 'POST') {
+    if (!data.title || !data.gallery_image) fail('Photo and title are required.');
+    const item = {
+      id: ++state.nextId,
+      season_id: data.season_id ? Number(data.season_id) : null,
+      title: String(data.title).trim(),
+      caption: String(data.caption || '').trim(),
+      tag: String(data.tag || 'Community Upload').trim(),
+      uploaded_by: String(data.uploaded_by || 'Guest').trim(),
+      approval_status: 'pending',
+      image_path: data.gallery_image,
+    };
+    state.gallery_images.push(item);
+    saveState(state);
+    return { ok: true, image: item, message: 'Photo submitted! It will appear in the gallery after Admin approval.' };
   }
 
   if (pathname === '/api/contact' && method === 'POST') {
@@ -719,10 +811,68 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     });
     return {
       seasons: [...state.seasons].sort((a, b) => b.season_number - a.season_number).map(enrichSeason),
+      categories: state.categories,
       participants,
+      voters: state.voters,
       messages: state.contact_messages,
       voters_count: state.voters.length,
+      announcements: state.announcements || [],
+      ratings: state.ratings || [],
+      website_content: state.website_content || {},
     };
+  }
+
+  if (pathname === '/api/admin/categories' && method === 'POST') {
+    const name = String(data.name || '').trim();
+    if (!name) fail('Category name is required.');
+    const created = { id: ++state.nextId, name, group_name: String(data.group_name || 'Performing Arts').trim(), sort_order: state.categories.length + 1 };
+    state.categories.push(created);
+    saveState(state);
+    return { category: created, message: `Added category "${name}".` };
+  }
+
+  m = pathname.match(/^\/api\/admin\/categories\/(\d+)$/);
+  if (m && method === 'DELETE') {
+    state.categories = state.categories.filter((c) => c.id !== Number(m[1]));
+    saveState(state);
+    return { ok: true };
+  }
+
+  m = pathname.match(/^\/api\/admin\/voters\/(\d+)\/verify$/);
+  if (m && method === 'PATCH') {
+    const v = state.voters.find((x) => x.id === Number(m[1]));
+    if (!v) fail('Voter not found.');
+    v.phone_verified = data.phone_verified ? 1 : 0;
+    saveState(state);
+    return { voter: v };
+  }
+
+  if (pathname === '/api/admin/announcements' && method === 'POST') {
+    if (!Array.isArray(state.announcements)) state.announcements = [];
+    const item = { id: `ann-${++state.nextId}`, title: String(data.title || '').trim(), message: String(data.message || '').trim(), tag: String(data.tag || 'Update').trim(), created_at: new Date().toISOString() };
+    state.announcements.unshift(item);
+    saveState(state);
+    return { announcement: item, announcements: state.announcements, message: 'Announcement published.' };
+  }
+
+  m = pathname.match(/^\/api\/admin\/announcements\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    state.announcements = (state.announcements || []).filter((a) => String(a.id) !== decodeURIComponent(m[1]));
+    saveState(state);
+    return { announcements: state.announcements };
+  }
+
+  m = pathname.match(/^\/api\/admin\/ratings\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    state.ratings = (state.ratings || []).filter((r) => String(r.id) !== decodeURIComponent(m[1]));
+    saveState(state);
+    return { ok: true };
+  }
+
+  if (pathname === '/api/admin/website-content' && method === 'PATCH') {
+    state.website_content = { ...(state.website_content || {}), ...data };
+    saveState(state);
+    return { website_content: state.website_content, message: 'Website content updated.' };
   }
 
   if (pathname === '/api/admin/seasons' && method === 'POST') {
@@ -774,6 +924,16 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     return { ok: true };
   }
 
+  if (pathname === '/api/admin/gallery' && method === 'GET') {
+    const images = state.gallery_images
+      .map((g) => {
+        const s = state.seasons.find((x) => x.id === g.season_id);
+        return { ...g, approval_status: g.approval_status || 'approved', season_number: s?.season_number, season_title: s?.title };
+      })
+      .reverse();
+    return { images };
+  }
+
   if (pathname === '/api/admin/gallery' && method === 'POST') {
     const item = {
       id: ++state.nextId,
@@ -781,11 +941,28 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
       title: data.title,
       caption: data.caption || '',
       tag: data.tag || 'Event',
+      uploaded_by: 'Admin',
+      approval_status: 'approved',
       image_path: data.gallery_image || '/assets/auditorium-hero.jpg',
     };
     state.gallery_images.push(item);
     saveState(state);
     return { image: item, message: 'Gallery photo uploaded.' };
+  }
+
+  m = pathname.match(/^\/api\/admin\/gallery\/(\d+)$/);
+  if (m && method === 'PATCH') {
+    const item = state.gallery_images.find((g) => g.id === Number(m[1]));
+    if (!item) fail('Gallery item not found.');
+    Object.assign(item, {
+      ...(data.title !== undefined ? { title: data.title } : {}),
+      ...(data.caption !== undefined ? { caption: data.caption } : {}),
+      ...(data.tag !== undefined ? { tag: data.tag } : {}),
+      ...(data.approval_status !== undefined ? { approval_status: data.approval_status } : {}),
+      ...(data.season_id !== undefined ? { season_id: data.season_id ? Number(data.season_id) : null } : {}),
+    });
+    saveState(state);
+    return { image: item, message: 'Gallery photo updated.' };
   }
 
   m = pathname.match(/^\/api\/admin\/gallery\/(\d+)$/);

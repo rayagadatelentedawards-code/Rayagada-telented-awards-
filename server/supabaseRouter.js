@@ -130,6 +130,12 @@ export function createSupabaseRouter(store, upload) {
     res.json(await store.getVoterMe(session));
   }));
 
+  router.patch('/api/voter/profile', requireSbVoter, asyncWrap(async (req, res) => {
+    const result = await store.updateVoterProfile(req.voter, req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
   router.post('/api/voter/logout', asyncWrap(async (req, res) => {
     res.json(await store.logoutSession(extractToken(req)));
   }));
@@ -142,7 +148,19 @@ export function createSupabaseRouter(store, upload) {
 
   router.get('/api/gallery', asyncWrap(async (req, res) => {
     const seasonId = req.query.season_id ? Number(req.query.season_id) : null;
-    res.json(await store.getGallery(seasonId));
+    res.json(await store.getGallery(seasonId, false));
+  }));
+
+  router.post('/api/gallery/submit', upload.single('gallery_image'), asyncWrap(async (req, res) => {
+    const result = await store.submitPublicGalleryImage(req.body || {}, req.file);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.post('/api/ratings', asyncWrap(async (req, res) => {
+    const result = await store.submitRating(req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
   }));
 
   router.post('/api/contact', asyncWrap(async (req, res) => {
@@ -248,6 +266,11 @@ export function createSupabaseRouter(store, upload) {
     res.status(result.status).json(result.data);
   }));
 
+  router.get('/api/admin/gallery', requireSbAdmin, asyncWrap(async (req, res) => {
+    const seasonId = req.query.season_id ? Number(req.query.season_id) : null;
+    res.json(await store.getGallery(seasonId, true));
+  }));
+
   router.post('/api/admin/gallery', requireSbAdmin, upload.single('gallery_image'), asyncWrap(async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Image file is required.' });
     if (!req.body?.title?.trim()) return res.status(400).json({ error: 'Image title is required.' });
@@ -256,9 +279,54 @@ export function createSupabaseRouter(store, upload) {
     res.status(result.status).json(result.data);
   }));
 
+  router.patch('/api/admin/gallery/:id', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.updateGalleryItem(Number(req.params.id), req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
   router.delete('/api/admin/gallery/:id', requireSbAdmin, asyncWrap(async (req, res) => {
     const result = await store.deleteGalleryImage(Number(req.params.id));
     if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.patch('/api/admin/voters/:id/verify', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.toggleVoterVerified(Number(req.params.id), Boolean(req.body?.phone_verified));
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.post('/api/admin/categories', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.createCategory(req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.delete('/api/admin/categories/:id', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.deleteCategory(Number(req.params.id));
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.post('/api/admin/announcements', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.addAnnouncement(req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.delete('/api/admin/announcements/:id', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.deleteAnnouncement(req.params.id);
+    res.status(result.status).json(result.data);
+  }));
+
+  router.delete('/api/admin/ratings/:id', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.deleteRating(req.params.id);
+    res.status(result.status).json(result.data);
+  }));
+
+  router.patch('/api/admin/website-content', requireSbAdmin, asyncWrap(async (req, res) => {
+    const result = await store.updateWebsiteContent(req.body || {});
     res.status(result.status).json(result.data);
   }));
 

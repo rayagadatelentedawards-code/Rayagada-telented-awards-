@@ -17,7 +17,7 @@ function splitDuration(ms) {
   };
 }
 
-export default function RegistrationTimer({ season, onWindowChange }) {
+export default function RegistrationTimer({ season, onWindowChange, compact = false }) {
   const [now, setNow] = useState(() => Date.now());
 
   const startMs = season ? parseIstTimestamp(season.reg_start) : 0;
@@ -78,7 +78,7 @@ export default function RegistrationTimer({ season, onWindowChange }) {
   ];
 
   return (
-    <div className={`timer-card ${phase === 'closed' ? 'closed' : ''}`}>
+    <div className={`timer-card ${phase === 'closed' ? 'closed' : ''}`} style={compact ? { padding: 14, gap: 10 } : undefined}>
       <div>
         <div style={{ marginBottom: 10 }}>
           {phase === 'open' ? (

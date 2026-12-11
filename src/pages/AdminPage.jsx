@@ -19,10 +19,17 @@ import {
   EyeOff,
   QrCode,
   Upload,
+  Megaphone,
+  Star,
+  LayoutTemplate,
+  ListChecks,
+  UserCheck,
+  Edit3,
+  XCircle,
 } from 'lucide-react';
 import { apiRequest, formatDateTime, setAdminToken } from '../api.js';
 
-export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }) {
+export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, uiMode = 'windows' }) {
   const [email, setEmail] = useState('rayagadatelentedawards@gmail.com');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -76,6 +83,19 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
   const [upiId, setUpiId] = useState(meta?.payment_qr?.upi_id || 'mmetrgda@upi');
   const [qrBusy, setQrBusy] = useState(false);
 
+  // Categories, Announcements, Website Content & Gallery Edit states
+  const [newCat, setNewCat] = useState({ name: '', group_name: 'Performing Arts' });
+  const [annForm, setAnnForm] = useState({ title: '', message: '', tag: 'Announcement' });
+  const [wcForm, setWcForm] = useState({
+    hero_subtitle: meta?.website_content?.hero_subtitle || '',
+    season_banner_note: meta?.website_content?.season_banner_note || '',
+    contact_phone: meta?.contact?.phone || '',
+    contact_email: meta?.contact?.email || '',
+    contact_address: meta?.contact?.address || '',
+  });
+  const [editingGalId, setEditingGalId] = useState(null);
+  const [galEditForm, setGalEditForm] = useState({ title: '', tag: '', caption: '' });
+
   useEffect(() => {
     if (meta?.payment_qr) {
       setPaymentQr(meta.payment_qr);
@@ -102,10 +122,13 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
     try {
       const [ov, gal] = await Promise.all([
         apiRequest('/api/admin/overview', { auth: 'admin' }),
-        apiRequest('/api/gallery'),
+        apiRequest('/api/admin/gallery', { auth: 'admin' }),
       ]);
       setOverview(ov);
       setGallery(gal.images || []);
+      if (ov.website_content) {
+        setWcForm((prev) => ({ ...prev, ...ov.website_content }));
+      }
       const defaultSid = ov.seasons?.find((s) => s.is_current)?.id || ov.seasons?.[0]?.id;
       if (!editingSeasonId && ov.seasons?.length) {
         selectSeasonToEdit(ov.seasons.find((s) => s.is_current) || ov.seasons[0]);
@@ -346,6 +369,21 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
     }
   };
 
+  const handleGalleryPatch = async (id, payload, msgText) => {
+    try {
+      await apiRequest(`/api/admin/gallery/${id}`, {
+        method: 'PATCH',
+        auth: 'admin',
+        body: payload,
+      });
+      setEditingGalId(null);
+      setNotice({ type: 'success', text: msgText || 'Gallery photo updated.' });
+      await Promise.all([loadAdminData(), onRefreshMeta()]);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
   if (!admin) {
     return (
       <section className="section">
@@ -485,33 +523,87 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
           </div>
         )}
 
-        {/* Admin Tabs */}
-        <div className="tabs">
-          <button className={`tab-btn ${tab === 'seasons' ? 'active' : ''}`} onClick={() => setTab('seasons')}>
-            <Calendar size={15} /> Seasons, Fees &amp; Winners
-          </button>
-          <button className={`tab-btn ${tab === 'participants' ? 'active' : ''}`} onClick={() => setTab('participants')}>
-            <Users size={15} /> Participants ({overview?.participants?.length || 0})
-          </button>
-          <button
-            className={`tab-btn ${tab === 'seats' ? 'active' : ''}`}
-            onClick={() => {
-              setTab('seats');
-              loadAdminSeats(seatSeasonId);
-            }}
-          >
-            <Armchair size={15} /> Auditorium Seats ({adminSeats?.bookings?.length || 0})
-          </button>
-          <button className={`tab-btn ${tab === 'gallery' ? 'active' : ''}`} onClick={() => setTab('gallery')}>
-            <ImageIcon size={15} /> Gallery Manager ({gallery.length})
-          </button>
-          <button className={`tab-btn ${tab === 'payment-qr' ? 'active' : ''}`} onClick={() => setTab('payment-qr')}>
-            <QrCode size={15} /> Payment QR Codes
-          </button>
-          <button className={`tab-btn ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}>
-            <MessageSquare size={15} /> Contact Inquiries ({overview?.messages?.length || 0})
-          </button>
-        </div>
+        {/* Admin Navigation Shell: Windows Sidebar vs Android/Tablet Tabs */}
+        {(() => {
+          const pendingGalleryCount = gallery.filter((g) => g.approval_status === 'pending').length;
+          const navItems = [
+            { id: 'seasons', label: 'Seasons & Winners', icon: Calendar },
+            { id: 'participants', label: `Nominees & Votes (${overview?.participants?.length || 0})`, icon: Users },
+            { id: 'categories', label: `Categories (${overview?.categories?.length || meta?.categories?.length || 42})`, icon: ListChecks },
+            { id: 'voters', label: `Voters (${overview?.voters_count || 0})`, icon: UserCheck },
+            { id: 'seats', label: `Seats (${adminSeats?.bookings?.length || 0})`, icon: Armchair },
+            { id: 'gallery', label: `Gallery${pendingGalleryCount ? ` · ${pendingGalleryCount} Pending` : ` (${gallery.length})`}`, icon: ImageIcon },
+            { id: 'payment-qr', label: 'Payment QR Codes', icon: QrCode },
+            { id: 'announcements', label: `Announcements (${overview?.announcements?.length || 0})`, icon: Megaphone },
+            { id: 'ratings', label: `Ratings (${overview?.ratings?.length || 0})`, icon: Star },
+            { id: 'website-content', label: 'Website Content', icon: LayoutTemplate },
+            { id: 'messages', label: `Inquiries (${overview?.messages?.length || 0})`, icon: MessageSquare },
+          ];
+          const handlePick = (id) => {
+            setTab(id);
+            if (id === 'seats') loadAdminSeats(seatSeasonId);
+          };
+          if (uiMode !== 'windows') {
+            return (
+              <div className="tabs" style={{ marginBottom: 16 }}>
+                {navItems.map((n) => {
+                  const Icon = n.icon;
+                  return (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className={`tab-btn ${tab === n.id ? 'active' : ''}`}
+                      onClick={() => handlePick(n.id)}
+                    >
+                      <Icon size={14} /> {n.label}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          }
+          return null;
+        })()}
+
+        <div className={uiMode === 'windows' ? 'win-admin-shell' : ''}>
+          {uiMode === 'windows' && (
+            <aside className="win-admin-sidebar" aria-label="Windows Admin Menu">
+              {[
+                { id: 'seasons', label: 'Seasons & Winners', icon: Calendar },
+                { id: 'participants', label: `Nominees & Votes (${overview?.participants?.length || 0})`, icon: Users },
+                { id: 'categories', label: `Categories (${overview?.categories?.length || meta?.categories?.length || 42})`, icon: ListChecks },
+                { id: 'voters', label: `Voters (${overview?.voters_count || 0})`, icon: UserCheck },
+                { id: 'seats', label: `Auditorium Seats (${adminSeats?.bookings?.length || 0})`, icon: Armchair },
+                {
+                  id: 'gallery',
+                  label: `Gallery (${gallery.filter((g) => g.approval_status === 'pending').length} Pending)`,
+                  icon: ImageIcon,
+                },
+                { id: 'payment-qr', label: 'Payment QR Codes', icon: QrCode },
+                { id: 'announcements', label: `Announcements (${overview?.announcements?.length || 0})`, icon: Megaphone },
+                { id: 'ratings', label: `Ratings (${overview?.ratings?.length || 0})`, icon: Star },
+                { id: 'website-content', label: 'Website Content', icon: LayoutTemplate },
+                { id: 'messages', label: `Inquiries (${overview?.messages?.length || 0})`, icon: MessageSquare },
+              ].map((n) => {
+                const Icon = n.icon;
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className={`win-admin-navbtn ${tab === n.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setTab(n.id);
+                      if (n.id === 'seats') loadAdminSeats(seatSeasonId);
+                    }}
+                  >
+                    <Icon size={16} />
+                    <span>{n.label}</span>
+                  </button>
+                );
+              })}
+            </aside>
+          )}
+          <div style={{ minWidth: 0 }}>
 
         {/* TAB 1: SEASONS & WINNERS */}
         {tab === 'seasons' && overview && (
@@ -918,30 +1010,116 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
             </form>
 
             <div className="card">
-              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Current Gallery Items</h2>
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Gallery Items &amp; Approvals ({gallery.length})</h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {gallery.map((g) => (
-                  <div key={g.id} className="card-soft" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                    <img
-                      src={g.image_path}
-                      alt={g.title}
-                      style={{ width: 76, height: 56, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{g.title}</div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {g.season_number ? `Season ${g.season_number}` : 'General'} · {g.tag}
+                {gallery.map((g) => {
+                  const st = g.approval_status || 'approved';
+                  const isEditing = editingGalId === g.id;
+                  return (
+                    <div key={g.id} className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <img
+                          src={g.image_path}
+                          alt={g.title}
+                          style={{ width: 76, height: 56, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
+                        />
+                        <div style={{ flex: 1, minWidth: 160 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.92rem' }}>{g.title}</strong>
+                            <span
+                              className={`badge ${st === 'approved' ? 'badge-green' : st === 'rejected' ? 'badge-crimson' : 'badge-amber'}`}
+                              style={{ padding: '2px 7px', fontSize: '0.62rem' }}
+                            >
+                              {st}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            {g.season_number ? `Season ${g.season_number}` : 'General'} · {g.tag}
+                            {g.uploaded_by ? ` · By ${g.uploaded_by}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {st !== 'approved' && (
+                            <button
+                              type="button"
+                              className="btn btn-gold btn-sm"
+                              onClick={() => handleGalleryPatch(g.id, { approval_status: 'approved' }, 'Photo approved for public gallery.')}
+                              title="Approve photo"
+                            >
+                              <CheckCircle2 size={14} /> Approve
+                            </button>
+                          )}
+                          {st !== 'rejected' && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => handleGalleryPatch(g.id, { approval_status: 'rejected' }, 'Photo hidden/rejected.')}
+                              title="Reject / Hide photo"
+                            >
+                              <XCircle size={14} color="#fda4af" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              setEditingGalId(isEditing ? null : g.id);
+                              setGalEditForm({ title: g.title || '', tag: g.tag || '', caption: g.caption || '' });
+                            }}
+                            title="Edit photo details"
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => handleDeleteGallery(g.id)}
+                            title="Delete photo"
+                          >
+                            <Trash2 size={14} color="#fda4af" />
+                          </button>
+                        </div>
                       </div>
+
+                      {isEditing && (
+                        <div className="form-grid" style={{ gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                          <div className="form-grid-2">
+                            <input
+                              className="input"
+                              value={galEditForm.title}
+                              onChange={(e) => setGalEditForm({ ...galEditForm, title: e.target.value })}
+                              placeholder="Title"
+                            />
+                            <input
+                              className="input"
+                              value={galEditForm.tag}
+                              onChange={(e) => setGalEditForm({ ...galEditForm, tag: e.target.value })}
+                              placeholder="Tag"
+                            />
+                          </div>
+                          <input
+                            className="input"
+                            value={galEditForm.caption}
+                            onChange={(e) => setGalEditForm({ ...galEditForm, caption: e.target.value })}
+                            placeholder="Caption"
+                          />
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <button
+                              type="button"
+                              className="btn btn-gold btn-sm"
+                              onClick={() => handleGalleryPatch(g.id, galEditForm, 'Photo details updated.')}
+                            >
+                              <Save size={13} /> Save Changes
+                            </button>
+                            <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditingGalId(null)}>
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <button
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleDeleteGallery(g.id)}
-                      title="Delete photo"
-                    >
-                      <Trash2 size={14} color="#fda4af" />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -1390,6 +1568,333 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta }
             </div>
           </div>
         )}
+
+        {/* TAB: CATEGORIES (42+) */}
+        {tab === 'categories' && overview && (
+          <div className="grid-2" style={{ alignItems: 'start' }}>
+            <form
+              className="card"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setNotice(null);
+                try {
+                  const res = await apiRequest('/api/admin/categories', { method: 'POST', auth: 'admin', body: newCat });
+                  setNotice({ type: 'success', text: res.message || 'Category created.' });
+                  setNewCat({ name: '', group_name: 'Performing Arts' });
+                  await Promise.all([loadAdminData(), onRefreshMeta()]);
+                } catch (err) {
+                  setNotice({ type: 'error', text: err.message });
+                }
+              }}
+            >
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Add Talent Category</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="form-field">
+                  <label className="form-label">Category Name *</label>
+                  <input
+                    className="input"
+                    required
+                    value={newCat.name}
+                    onChange={(e) => setNewCat({ ...newCat, name: e.target.value })}
+                    placeholder="e.g., Best Classical Instrumental"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Discipline Group *</label>
+                  <input
+                    className="input"
+                    required
+                    value={newCat.group_name}
+                    onChange={(e) => setNewCat({ ...newCat, group_name: e.target.value })}
+                    placeholder="Performing Arts / Cinema / Music / Digital & Junior"
+                  />
+                </div>
+                <button type="submit" className="btn btn-gold btn-sm" style={{ alignSelf: 'flex-start' }}>
+                  <Plus size={15} /> Create Category
+                </button>
+              </div>
+            </form>
+
+            <div className="card">
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>
+                All Talent Categories ({(overview.categories || []).length})
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 460, overflowY: 'auto' }}>
+                {(overview.categories || []).map((c) => (
+                  <div key={c.id} className="card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px' }}>
+                    <div>
+                      <strong style={{ fontSize: '0.9rem' }}>{c.name}</strong>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--gold-bright)' }}>{c.group_name}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      title="Delete category"
+                      onClick={async () => {
+                        try {
+                          await apiRequest(`/api/admin/categories/${c.id}`, { method: 'DELETE', auth: 'admin' });
+                          setNotice({ type: 'success', text: `Deleted category "${c.name}".` });
+                          await Promise.all([loadAdminData(), onRefreshMeta()]);
+                        } catch (err) {
+                          setNotice({ type: 'error', text: err.message });
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} color="#fda4af" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: VOTERS & USERS */}
+        {tab === 'voters' && overview && (
+          <div className="card">
+            <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>
+              Registered Phone-Verified Voters ({overview.voters?.length || 0})
+            </h2>
+            {!overview.voters?.length ? (
+              <p style={{ color: 'var(--text-muted)' }}>No verified voters have signed in yet.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Voter Name</th>
+                      <th>Verified Phone</th>
+                      <th>Joined</th>
+                      <th>Status / Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overview.voters.map((v) => (
+                      <tr key={v.id}>
+                        <td><strong>{v.full_name}</strong></td>
+                        <td>{v.phone}</td>
+                        <td style={{ color: 'var(--text-muted)' }}>{formatDateTime(v.created_at)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${v.phone_verified ? 'btn-gold' : 'btn-outline'}`}
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/admin/voters/${v.id}/verify`, {
+                                  method: 'PATCH',
+                                  auth: 'admin',
+                                  body: { phone_verified: !v.phone_verified },
+                                });
+                                await loadAdminData();
+                              } catch (err) {
+                                setNotice({ type: 'error', text: err.message });
+                              }
+                            }}
+                          >
+                            {v.phone_verified ? 'Verified' : 'Disabled'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: ANNOUNCEMENTS */}
+        {tab === 'announcements' && overview && (
+          <div className="grid-2" style={{ alignItems: 'start' }}>
+            <form
+              className="card"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setNotice(null);
+                try {
+                  const res = await apiRequest('/api/admin/announcements', { method: 'POST', auth: 'admin', body: annForm });
+                  setNotice({ type: 'success', text: res.message || 'Announcement published.' });
+                  setAnnForm({ title: '', message: '', tag: 'Announcement' });
+                  await Promise.all([loadAdminData(), onRefreshMeta()]);
+                } catch (err) {
+                  setNotice({ type: 'error', text: err.message });
+                }
+              }}
+            >
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Publish Official Announcement</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="form-field">
+                  <label className="form-label">Announcement Title *</label>
+                  <input
+                    className="input"
+                    required
+                    value={annForm.title}
+                    onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
+                    placeholder="e.g., Season 4 Audition Schedule Update"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Badge / Tag</label>
+                  <input
+                    className="input"
+                    value={annForm.tag}
+                    onChange={(e) => setAnnForm({ ...annForm, tag: e.target.value })}
+                    placeholder="Season 4 / Urgent / Update"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Announcement Message *</label>
+                  <textarea
+                    className="textarea"
+                    required
+                    rows={3}
+                    value={annForm.message}
+                    onChange={(e) => setAnnForm({ ...annForm, message: e.target.value })}
+                    placeholder="Enter public announcement details shown in the Notification Bell & Homepage..."
+                  />
+                </div>
+                <button type="submit" className="btn btn-gold btn-sm" style={{ alignSelf: 'flex-start' }}>
+                  <Megaphone size={15} /> Publish Announcement
+                </button>
+              </div>
+            </form>
+
+            <div className="card">
+              <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>
+                Published Announcements ({overview.announcements?.length || 0})
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {(overview.announcements || []).map((a) => (
+                  <div key={a.id} className="card-soft" style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
+                    <div>
+                      <strong style={{ color: 'var(--gold-bright)' }}>{a.title}</strong>
+                      <p style={{ margin: '4px 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>{a.message}</p>
+                      <span className="badge badge-purple" style={{ fontSize: '0.62rem' }}>{a.tag}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/admin/announcements/${encodeURIComponent(a.id)}`, { method: 'DELETE', auth: 'admin' });
+                        await Promise.all([loadAdminData(), onRefreshMeta()]);
+                      }}
+                    >
+                      <Trash2 size={14} color="#fda4af" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: RATINGS MODERATION */}
+        {tab === 'ratings' && overview && (
+          <div className="card">
+            <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>
+              Audience Ratings &amp; Feedback ({overview.ratings?.length || 0})
+            </h2>
+            {!overview.ratings?.length ? (
+              <p style={{ color: 'var(--text-muted)' }}>No audience reviews submitted yet.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {overview.ratings.map((r) => (
+                  <div key={r.id} className="card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                    <div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <strong>{r.reviewer_name}</strong>
+                        <span className="badge badge-gold">{r.stars}/5 Stars</span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>{r.contact} · {formatDateTime(r.created_at)}</div>
+                      {r.comment && <p style={{ margin: '6px 0 0', fontSize: '0.86rem', color: 'var(--text-muted)' }}>{r.comment}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/admin/ratings/${encodeURIComponent(r.id)}`, { method: 'DELETE', auth: 'admin' });
+                        await Promise.all([loadAdminData(), onRefreshMeta()]);
+                      }}
+                    >
+                      <Trash2 size={14} color="#fda4af" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: WEBSITE CONTENT */}
+        {tab === 'website-content' && overview && (
+          <form
+            className="card"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setNotice(null);
+              try {
+                const res = await apiRequest('/api/admin/website-content', { method: 'PATCH', auth: 'admin', body: wcForm });
+                setNotice({ type: 'success', text: res.message || 'Website content saved.' });
+                await Promise.all([loadAdminData(), onRefreshMeta()]);
+              } catch (err) {
+                setNotice({ type: 'error', text: err.message });
+              }
+            }}
+          >
+            <h2 style={{ marginBottom: 14, fontSize: '1.2rem' }}>Manage Homepage &amp; Trust Contact Content</h2>
+            <div className="form-grid" style={{ gap: 12 }}>
+              <div className="form-field">
+                <label className="form-label">Hero Description</label>
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  value={wcForm.hero_subtitle}
+                  onChange={(e) => setWcForm({ ...wcForm, hero_subtitle: e.target.value })}
+                />
+              </div>
+              <div className="form-field">
+                <label className="form-label">Season Banner Note</label>
+                <input
+                  className="input"
+                  value={wcForm.season_banner_note}
+                  onChange={(e) => setWcForm({ ...wcForm, season_banner_note: e.target.value })}
+                />
+              </div>
+              <div className="form-grid-2">
+                <div className="form-field">
+                  <label className="form-label">Contact Phone</label>
+                  <input
+                    className="input"
+                    value={wcForm.contact_phone}
+                    onChange={(e) => setWcForm({ ...wcForm, contact_phone: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Contact Email</label>
+                  <input
+                    className="input"
+                    value={wcForm.contact_email}
+                    onChange={(e) => setWcForm({ ...wcForm, contact_email: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="form-field">
+                <label className="form-label">Office Address</label>
+                <input
+                  className="input"
+                  value={wcForm.contact_address}
+                  onChange={(e) => setWcForm({ ...wcForm, contact_address: e.target.value })}
+                />
+              </div>
+              <button type="submit" className="btn btn-gold btn-sm" style={{ alignSelf: 'flex-start' }}>
+                <Save size={15} /> Save Website Content
+              </button>
+            </div>
+          </form>
+        )}
+
+          </div>
+        </div>
       </div>
     </section>
   );

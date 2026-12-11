@@ -22,8 +22,111 @@ export function createSupabaseStore() {
   let schemaReady = false;
   let adminUserSynced = false;
   let cachedQrConfig = null;
+  let cachedSiteContent = null;
+  let cachedGalleryMeta = null;
   const QR_CONFIG_PATH = 'qr/payment-qr-settings.json';
+  const SITE_CONTENT_PATH = 'site/content.json';
+  const GALLERY_META_PATH = 'site/gallery-meta.json';
   const PENDING_TXN_PREFIX = 'PENDING_APPROVAL|';
+
+  const DEFAULT_SITE_CONTENT = {
+    announcements: [
+      {
+        id: 'ann-s4-launch',
+        title: 'Rayagada Talented Awards — Season 4 Announced',
+        message: 'Season 4 takes place on 1 January 2027 at Rayagada Grand Cultural Stage, Rayagada, Odisha across 42 talent categories.',
+        tag: 'Season 4',
+        created_at: '2026-12-11T18:00:00.000Z',
+      },
+    ],
+    ratings: [],
+    website_content: {
+      hero_subtitle:
+        'The premier annual awards platform honoring social media creators, filmmakers, singers, dancers, folk artists, technicians, and junior stars across 42 talent categories.',
+      season_banner_note: 'Discovering regional talent & preserving Odisha cultural heritage.',
+      contact_phone: '+91 95565 78513',
+      contact_email: 'mmetrgda@gmail.com',
+      contact_address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+    },
+  };
+
+  async function getSiteContent() {
+    if (cachedSiteContent) return cachedSiteContent;
+    try {
+      const { data, error } = await sb.storage.from(BUCKET).download(SITE_CONTENT_PATH);
+      if (error || !data) {
+        cachedSiteContent = JSON.parse(JSON.stringify(DEFAULT_SITE_CONTENT));
+        return cachedSiteContent;
+      }
+      const parsed = JSON.parse(await data.text());
+      cachedSiteContent = {
+        announcements: Array.isArray(parsed.announcements) ? parsed.announcements : DEFAULT_SITE_CONTENT.announcements,
+        ratings: Array.isArray(parsed.ratings) ? parsed.ratings : [],
+        website_content: { ...DEFAULT_SITE_CONTENT.website_content, ...(parsed.website_content || {}) },
+      };
+      return cachedSiteContent;
+    } catch {
+      cachedSiteContent = JSON.parse(JSON.stringify(DEFAULT_SITE_CONTENT));
+      return cachedSiteContent;
+    }
+  }
+
+  async function saveSiteContent(nextContent) {
+    const payload = {
+      announcements: Array.isArray(nextContent.announcements) ? nextContent.announcements : [],
+      ratings: Array.isArray(nextContent.ratings) ? nextContent.ratings : [],
+      website_content: { ...DEFAULT_SITE_CONTENT.website_content, ...(nextContent.website_content || {}) },
+    };
+    const { error } = await sb.storage
+      .from(BUCKET)
+      .upload(SITE_CONTENT_PATH, Buffer.from(JSON.stringify(payload, null, 2)), {
+        contentType: 'application/json',
+        upsert: true,
+      });
+    if (error) throw new Error(`Could not save site content: ${error.message}`);
+    cachedSiteContent = payload;
+    return payload;
+  }
+
+  async function getGalleryMeta() {
+    if (cachedGalleryMeta) return cachedGalleryMeta;
+    try {
+      const { data, error } = await sb.storage.from(BUCKET).download(GALLERY_META_PATH);
+      if (error || !data) {
+        cachedGalleryMeta = {};
+        return cachedGalleryMeta;
+      }
+      cachedGalleryMeta = JSON.parse(await data.text()) || {};
+      return cachedGalleryMeta;
+    } catch {
+      cachedGalleryMeta = {};
+      return cachedGalleryMeta;
+    }
+  }
+
+  async function saveGalleryMeta(nextMeta) {
+    const payload = nextMeta || {};
+    const { error } = await sb.storage
+      .from(BUCKET)
+      .upload(GALLERY_META_PATH, Buffer.from(JSON.stringify(payload, null, 2)), {
+        contentType: 'application/json',
+        upsert: true,
+      });
+    if (error) throw new Error(`Could not save gallery metadata: ${error.message}`);
+    cachedGalleryMeta = payload;
+    return payload;
+  }
+
+  function summarizeRatings(ratings = []) {
+    const count = ratings.length;
+    const sum = ratings.reduce((acc, r) => acc + Number(r.stars || 0), 0);
+    const average = count > 0 ? Math.round((sum / count) * 10) / 10 : 0;
+    return {
+      average,
+      count,
+      items: ratings.slice(0, 30).map(({ contact_key, ...rest }) => rest),
+    };
+  }
 
   async function getPaymentQrConfig() {
     if (cachedQrConfig) return cachedQrConfig;
@@ -389,17 +492,19 @@ export function createSupabaseStore() {
     getSupabaseAuthStatus,
 
     async getMeta() {
-      const [{ data: seasons }, { data: categories }, paymentQr] = await Promise.all([
+      const [{ data: seasons }, { data: categories }, paymentQr, siteContent] = await Promise.all([
         sb.from('seasons').select('*').order('season_number', { ascending: false }),
         sb.from('categories').select('*').order('sort_order', { ascending: true }),
         getPaymentQrConfig(),
+        getSiteContent(),
       ]);
       const enriched = (seasons || []).map(enrichSeason);
       const currentSeason = enriched.find((s) => s.is_current === 1) || enriched[0] || null;
       let current_participants = 0;
       let current_votes = 0;
+      let featured_nominees = [];
       if (currentSeason) {
-        const [pRes, vRes] = await Promise.all([
+        const [pRes, vRes, featRes] = await Promise.all([
           sb
             .from('participants')
             .select('id', { count: 'exact' })
@@ -408,10 +513,23 @@ export function createSupabaseStore() {
             .eq('approval_status', 'approved')
             .limit(1),
           sb.from('votes').select('id', { count: 'exact' }).eq('season_id', currentSeason.id).limit(1),
+          sb
+            .from('participants')
+            .select('id, full_name, category_id, registration_code, passport_photo_path')
+            .eq('season_id', currentSeason.id)
+            .eq('payment_status', 'paid')
+            .eq('approval_status', 'approved')
+            .limit(6),
         ]);
         current_participants = pRes.count || 0;
         current_votes = vRes.count || 0;
+        const cMap = new Map((categories || []).map((c) => [c.id, c.name]));
+        featured_nominees = (featRes.data || []).map((p) => ({
+          ...p,
+          category_name: cMap.get(p.category_id) || '',
+        }));
       }
+      const wc = siteContent.website_content || DEFAULT_SITE_CONTENT.website_content;
       return {
         show_name: 'Rayagada Talented Awards',
         organizer: 'Maa Majhighariani Entertainment Trust',
@@ -422,10 +540,14 @@ export function createSupabaseStore() {
           photo: '/assets/founder.jpg',
         },
         contact: {
-          phone: '+91 95565 78513',
-          email: 'mmetrgda@gmail.com',
-          address: 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
+          phone: wc.contact_phone || '+91 95565 78513',
+          email: wc.contact_email || 'mmetrgda@gmail.com',
+          address: wc.contact_address || 'Kasturi Nagar 6th line, Rayagada, Pin: 765001, Odisha',
         },
+        website_content: wc,
+        announcements: siteContent.announcements || [],
+        ratings_summary: summarizeRatings(siteContent.ratings || []),
+        featured_nominees,
         seasons: enriched,
         currentSeason,
         categories: categories || [],
@@ -804,20 +926,116 @@ export function createSupabaseStore() {
       };
     },
 
-    async getGallery(seasonId) {
+    async updateVoterProfile(voter, { full_name }) {
+      const cleanName = String(full_name || '').trim();
+      if (cleanName.length < 2) return { status: 400, error: 'Full name must be at least 2 characters.' };
+      const { data: updated, error } = await sb
+        .from('voters')
+        .update({ full_name: cleanName })
+        .eq('id', voter.id)
+        .select()
+        .single();
+      if (error) return { status: 500, error: error.message };
+      return { status: 200, data: { voter: updated, message: 'Voter profile updated successfully.' } };
+    },
+
+    async submitRating({ reviewer_name, contact, stars, comment }) {
+      const cleanName = String(reviewer_name || '').trim();
+      const cleanContact = String(contact || '').trim().toLowerCase();
+      const cleanComment = String(comment || '').trim();
+      const numStars = Number(stars);
+      if (cleanName.length < 2) return { status: 400, error: 'Please enter your name.' };
+      if (!cleanContact || cleanContact.length < 5) {
+        return { status: 400, error: 'Please enter a valid mobile number or email to prevent duplicate ratings.' };
+      }
+      if (!Number.isInteger(numStars) || numStars < 1 || numStars > 5) {
+        return { status: 400, error: 'Rating must be between 1 and 5 stars.' };
+      }
+      const contactKey = /^\+?\d[\d\s-]{8,}$/.test(cleanContact)
+        ? normalizePhone(cleanContact)
+        : cleanContact;
+      const content = await getSiteContent();
+      const duplicate = (content.ratings || []).find((r) => r.contact_key === contactKey);
+      if (duplicate) {
+        return { status: 409, error: 'You have already submitted a rating with this phone/email.' };
+      }
+      const item = {
+        id: `rat-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+        reviewer_name: cleanName,
+        contact_key: contactKey,
+        stars: numStars,
+        comment: cleanComment.slice(0, 500),
+        created_at: new Date().toISOString(),
+      };
+      const next = { ...content, ratings: [item, ...(content.ratings || [])] };
+      await saveSiteContent(next);
+      return {
+        status: 201,
+        data: {
+          ok: true,
+          ratings_summary: summarizeRatings(next.ratings),
+          message: 'Thank you for rating Rayagada Talented Awards!',
+        },
+      };
+    },
+
+    async getGallery(seasonId, includeAll = false) {
       let query = sb.from('gallery_images').select('*').order('created_at', { ascending: false }).order('id', { ascending: false });
       if (seasonId) query = query.eq('season_id', seasonId);
-      const [{ data: images }, { data: seasons }] = await Promise.all([
+      const [{ data: images }, { data: seasons }, galMeta] = await Promise.all([
         query,
         sb.from('seasons').select('id, season_number, title'),
+        getGalleryMeta(),
       ]);
       const sMap = new Map((seasons || []).map((s) => [s.id, s]));
-      return {
-        images: (images || []).map((g) => ({
+      const mapped = (images || []).map((g) => {
+        const metaInfo = galMeta[String(g.id)] || {};
+        return {
           ...g,
+          approval_status: metaInfo.approval_status || 'approved',
+          uploaded_by: metaInfo.uploaded_by || 'Administrator',
           season_number: sMap.get(g.season_id)?.season_number || null,
           season_title: sMap.get(g.season_id)?.title || null,
-        })),
+        };
+      });
+      return {
+        images: includeAll ? mapped : mapped.filter((x) => x.approval_status === 'approved'),
+      };
+    },
+
+    async submitPublicGalleryImage(fields, file) {
+      if (!file) return { status: 400, error: 'Image file is required.' };
+      const title = String(fields.title || '').trim();
+      const uploader = String(fields.uploaded_by || '').trim();
+      if (!title || !uploader) {
+        return { status: 400, error: 'Photo title and your name are required.' };
+      }
+      const imagePath = await uploadFile(file, 'gallery');
+      const { data: item, error } = await sb
+        .from('gallery_images')
+        .insert({
+          season_id: fields.season_id ? Number(fields.season_id) : null,
+          title,
+          caption: String(fields.caption || '').trim(),
+          tag: String(fields.tag || 'Community').trim(),
+          image_path: imagePath,
+        })
+        .select()
+        .single();
+      if (error) return { status: 400, error: error.message };
+      const galMeta = await getGalleryMeta();
+      galMeta[String(item.id)] = {
+        approval_status: 'pending',
+        uploaded_by: uploader,
+      };
+      await saveGalleryMeta(galMeta);
+      return {
+        status: 201,
+        data: {
+          ok: true,
+          image: { ...item, approval_status: 'pending', uploaded_by: uploader },
+          message: 'Photo uploaded! It will appear in the public gallery after Admin approval.',
+        },
       };
     },
 
@@ -938,14 +1156,15 @@ export function createSupabaseStore() {
     },
 
     async getAdminOverview() {
-      const [{ data: seasons }, { data: parts }, { data: cats }, { data: votes }, { data: messages }, { count: votersCount }] =
+      const [{ data: seasons }, { data: parts }, { data: cats }, { data: votes }, { data: messages }, { data: voters }, siteContent] =
         await Promise.all([
           sb.from('seasons').select('*').order('season_number', { ascending: false }),
           sb.from('participants').select('*').order('created_at', { ascending: false }).order('id', { ascending: false }),
-          sb.from('categories').select('id, name'),
+          sb.from('categories').select('*').order('sort_order', { ascending: true }),
           sb.from('votes').select('participant_id'),
           sb.from('contact_messages').select('*').order('created_at', { ascending: false }),
-          sb.from('voters').select('id', { count: 'exact' }).limit(1),
+          sb.from('voters').select('id, full_name, phone, phone_verified, created_at').order('created_at', { ascending: false }),
+          getSiteContent(),
         ]);
       const sMap = new Map((seasons || []).map((s) => [s.id, s]));
       const cMap = new Map((cats || []).map((c) => [c.id, c.name]));
@@ -954,6 +1173,7 @@ export function createSupabaseStore() {
 
       return {
         seasons: (seasons || []).map(enrichSeason),
+        categories: cats || [],
         participants: (parts || []).map((p) => ({
           ...p,
           category_name: cMap.get(p.category_id) || '',
@@ -961,9 +1181,128 @@ export function createSupabaseStore() {
           season_title: sMap.get(p.season_id)?.title,
           vote_count: vMap.get(p.id) || 0,
         })),
+        voters: voters || [],
+        voters_count: (voters || []).length,
         messages: messages || [],
-        voters_count: votersCount || 0,
+        announcements: siteContent.announcements || [],
+        ratings: siteContent.ratings || [],
+        ratings_summary: summarizeRatings(siteContent.ratings || []),
+        website_content: siteContent.website_content || DEFAULT_SITE_CONTENT.website_content,
       };
+    },
+
+    async toggleVoterVerified(id, phone_verified) {
+      const val = phone_verified ? 1 : 0;
+      const { data: updated, error } = await sb
+        .from('voters')
+        .update({ phone_verified: val })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) return { status: 400, error: error.message };
+      return { status: 200, data: { ok: true, voter: updated } };
+    },
+
+    async createCategory({ name, group_name }) {
+      const cleanName = String(name || '').trim();
+      const cleanGroup = String(group_name || '').trim() || 'Special Categories';
+      if (!cleanName) return { status: 400, error: 'Category name is required.' };
+      const { data: existing } = await sb.from('categories').select('sort_order').order('sort_order', { ascending: false }).limit(1);
+      const nextSort = (existing?.[0]?.sort_order || 42) + 1;
+      const { data: created, error } = await sb
+        .from('categories')
+        .insert({ name: cleanName, group_name: cleanGroup, sort_order: nextSort })
+        .select()
+        .single();
+      if (error) return { status: 400, error: error.message };
+      return { status: 201, data: { ok: true, category: created, message: `Category "${cleanName}" added.` } };
+    },
+
+    async deleteCategory(id) {
+      const { count } = await sb.from('participants').select('id', { count: 'exact' }).eq('category_id', id).limit(1);
+      if ((count || 0) > 0) {
+        return { status: 409, error: 'Cannot delete a category that already has participant registrations.' };
+      }
+      const { error } = await sb.from('categories').delete().eq('id', id);
+      if (error) return { status: 400, error: error.message };
+      return { status: 200, data: { ok: true, message: 'Category removed.' } };
+    },
+
+    async addAnnouncement({ title, message, tag = 'Official' }) {
+      const t = String(title || '').trim();
+      const m = String(message || '').trim();
+      if (!t || !m) return { status: 400, error: 'Announcement title and message are required.' };
+      const content = await getSiteContent();
+      const item = {
+        id: `ann-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+        title: t,
+        message: m,
+        tag: String(tag || 'Official').trim(),
+        created_at: new Date().toISOString(),
+      };
+      const next = { ...content, announcements: [item, ...(content.announcements || [])] };
+      await saveSiteContent(next);
+      return { status: 201, data: { ok: true, announcement: item, message: 'Announcement published.' } };
+    },
+
+    async deleteAnnouncement(id) {
+      const content = await getSiteContent();
+      const next = {
+        ...content,
+        announcements: (content.announcements || []).filter((a) => a.id !== id),
+      };
+      await saveSiteContent(next);
+      return { status: 200, data: { ok: true, message: 'Announcement deleted.' } };
+    },
+
+    async deleteRating(id) {
+      const content = await getSiteContent();
+      const next = {
+        ...content,
+        ratings: (content.ratings || []).filter((r) => r.id !== id),
+      };
+      await saveSiteContent(next);
+      return { status: 200, data: { ok: true, message: 'Rating removed.' } };
+    },
+
+    async updateWebsiteContent(fields) {
+      const content = await getSiteContent();
+      const cur = content.website_content || DEFAULT_SITE_CONTENT.website_content;
+      const nextContent = {
+        hero_subtitle: String(fields.hero_subtitle ?? cur.hero_subtitle).trim(),
+        season_banner_note: String(fields.season_banner_note ?? cur.season_banner_note).trim(),
+        contact_phone: String(fields.contact_phone ?? cur.contact_phone).trim(),
+        contact_email: String(fields.contact_email ?? cur.contact_email).trim(),
+        contact_address: String(fields.contact_address ?? cur.contact_address).trim(),
+      };
+      const saved = await saveSiteContent({ ...content, website_content: nextContent });
+      return { status: 200, data: { ok: true, website_content: saved.website_content, message: 'Website content updated.' } };
+    },
+
+    async updateGalleryItem(id, { title, caption, tag, season_id, approval_status }) {
+      const { data: existing } = await sb.from('gallery_images').select('*').eq('id', id).maybeSingle();
+      if (!existing) return { status: 404, error: 'Gallery item not found.' };
+      const { data: updated, error } = await sb
+        .from('gallery_images')
+        .update({
+          title: title !== undefined ? String(title).trim() : existing.title,
+          caption: caption !== undefined ? String(caption).trim() : existing.caption,
+          tag: tag !== undefined ? String(tag).trim() : existing.tag,
+          season_id: season_id !== undefined ? (season_id ? Number(season_id) : null) : existing.season_id,
+        })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) return { status: 400, error: error.message };
+      if (approval_status && ['approved', 'pending', 'rejected'].includes(approval_status)) {
+        const galMeta = await getGalleryMeta();
+        galMeta[String(id)] = {
+          ...(galMeta[String(id)] || {}),
+          approval_status,
+        };
+        await saveGalleryMeta(galMeta);
+      }
+      return { status: 200, data: { ok: true, image: updated, message: 'Gallery photo updated.' } };
     },
 
     async createSeason(body) {
@@ -1163,6 +1502,11 @@ export function createSupabaseStore() {
       const { data: existing } = await sb.from('gallery_images').select('*').eq('id', id).maybeSingle();
       if (!existing) return { status: 404, error: 'Gallery item not found.' };
       await sb.from('gallery_images').delete().eq('id', id);
+      const galMeta = await getGalleryMeta();
+      if (galMeta[String(id)]) {
+        delete galMeta[String(id)];
+        await saveGalleryMeta(galMeta).catch(() => {});
+      }
       const marker = `/storage/v1/object/public/${BUCKET}/`;
       if (existing.image_path?.includes(marker)) {
         const key = existing.image_path.split(marker)[1];
