@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiRequest, setAdminToken } from './api.js';
 import { useDeviceInterface, useScrollReveal } from './lib/useDeviceInterface.js';
+import { useGlobal3dTilt } from './lib/useTilt3d.js';
 import AmbientBackdrop from './components/AmbientBackdrop.jsx';
 import Navbar from './components/Navbar.jsx';
 import AndroidBottomNav from './components/AndroidBottomNav.jsx';
@@ -43,6 +44,7 @@ export default function App() {
   const { uiMode } = useDeviceInterface();
 
   useScrollReveal(`${page}-${uiMode}-${meta?.seasons?.length || 0}`);
+  useGlobal3dTilt();
 
   const navigate = useCallback((nextPage) => {
     if (!VALID_PAGES.has(nextPage)) return;

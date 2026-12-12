@@ -446,10 +446,11 @@ export default function HomePage({
                   <button
                     key={s.id}
                     type="button"
-                    className="card"
+                    className="season-plaque"
                     style={{ textAlign: 'left', padding: 16, cursor: 'pointer', width: '100%' }}
                     onClick={() => goSeason(s.id)}
                   >
+                    <span className="season-year-watermark">{String(s.event_date || '').slice(0, 4) || `S${s.season_number}`}</span>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                       <span className="badge badge-gold">Season {s.season_number}</span>
                       <span className={`badge ${s.status === 'completed' ? 'badge-green' : 'badge-crimson'}`}>
@@ -500,105 +501,123 @@ export default function HomePage({
      ========================================================= */
   return (
     <div className="page-slice-enter">
-      {/* 1. Full-Bleed Cinematic Stage Hero Section */}
+      {/* 1. 3D Multi-Plane Theatrical Stage Hero */}
       <section className="section" style={{ paddingTop: 22, paddingBottom: 20 }}>
         <div className="container">
-          <div className="win-hero-stage">
-            <div className="win-hero-media">
-              <img src={currentSlide.src} alt={currentSlide.caption} />
+          <div className="win-hero-stage" style={{ display: 'block', padding: '44px 48px' }}>
+            <div className="win-hero-media" style={{ opacity: 0.38 }}>
+              <img src="/assets/auditorium-hero.jpg" alt="" />
             </div>
             <div className="win-hero-scrim" aria-hidden="true" />
             <div className="win-stage-arc" aria-hidden="true" />
 
-            <div className="win-hero-copy">
-              <span className="badge badge-gold" style={{ marginBottom: 14 }}>
-                <Sparkles size={12} /> Maa Majhighariani Entertainment Trust Presents
-              </span>
+            <div className="win-hero-split">
+              <div>
+                <div className="editorial-kicker">
+                  01 · Maa Majhighariani Entertainment Trust
+                </div>
 
-              <h1
-                className="font-display"
-                style={{
-                  fontSize: 'clamp(2.5rem, 4.4vw, 3.85rem)',
-                  lineHeight: 1.04,
-                  margin: '0 0 14px',
-                  textShadow: '0 8px 34px rgba(0,0,0,0.55)',
-                }}
-              >
-                <span style={{ color: '#fff8ec', display: 'block', fontSize: '0.78em', letterSpacing: '0.07em' }}>
-                  RAYAGADA
-                </span>
-                <span className="gold-gradient-text" style={{ display: 'block' }}>
-                  TALENTED
-                  <br />
-                  AWARDS
-                </span>
-              </h1>
-
-              <p style={{ margin: '0 0 24px', color: 'rgba(250,245,236,0.9)', fontSize: '1.02rem', maxWidth: 500, lineHeight: 1.65 }}>
-                {heroSubtitle}
-              </p>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                <button
-                  type="button"
-                  className="btn btn-gold"
-                  onClick={() => onNavigate('register')}
+                <h1
+                  className="font-display"
+                  style={{
+                    fontSize: 'clamp(2.5rem, 4.3vw, 3.8rem)',
+                    lineHeight: 1.03,
+                    margin: '0 0 16px',
+                    textShadow: '0 10px 34px rgba(0,0,0,0.65)',
+                  }}
                 >
-                  Register Now <ArrowRight size={17} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => onNavigate('gallery')}
-                >
-                  <Play size={16} /> Watch Highlights
-                </button>
-              </div>
-            </div>
+                  <span style={{ color: '#fff8ec', display: 'block', fontSize: '0.74em', letterSpacing: '0.09em' }}>
+                    RAYAGADA
+                  </span>
+                  <span className="gold-gradient-text" style={{ display: 'block' }}>
+                    TALENTED
+                    <br />
+                    AWARDS
+                  </span>
+                </h1>
 
-            <div className="win-hero-controls">
-              <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#fff' }}>
-                <span style={{ color: 'var(--gold-bright)' }}>{currentSlide.tag}:</span> {currentSlide.caption}
-              </span>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {HERO_SLIDES.map((s, idx) => (
+                <p style={{ margin: '0 0 26px', color: 'rgba(250,245,236,0.9)', fontSize: '1.01rem', maxWidth: 500, lineHeight: 1.66 }}>
+                  {heroSubtitle}
+                </p>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
                   <button
-                    key={s.src}
                     type="button"
-                    aria-label={`Slide ${idx + 1}`}
-                    onClick={() => setSlideIdx(idx)}
-                    style={{
-                      width: idx === slideIdx ? 18 : 6,
-                      height: 6,
-                      borderRadius: 999,
-                      border: 'none',
-                      padding: 0,
-                      cursor: 'pointer',
-                      background: idx === slideIdx ? 'var(--gold-bright)' : 'rgba(255,255,255,0.35)',
-                      transition: 'width 0.25s ease',
-                    }}
-                  />
-                ))}
+                    className="btn btn-gold"
+                    onClick={() => onNavigate('register')}
+                  >
+                    Register Now <ArrowRight size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => onNavigate('gallery')}
+                  >
+                    <Play size={16} /> Watch Highlights
+                  </button>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button
-                  type="button"
-                  className="nav-hamburger-btn"
-                  style={{ width: 28, height: 28 }}
-                  aria-label="Previous slide"
-                  onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+
+              {/* Multi-plane interactive 3D Stage Card Stack */}
+              <div className="hero-3d-deck">
+                <div
+                  className="hero-polaroid hero-polaroid-top"
+                  onClick={() => setSlideIdx((slideIdx + 1) % HERO_SLIDES.length)}
+                  title="Switch Highlight"
                 >
-                  <ChevronLeft size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="nav-hamburger-btn"
-                  style={{ width: 28, height: 28 }}
-                  aria-label="Next slide"
-                  onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
+                  <img src={HERO_SLIDES[(slideIdx + 1) % HERO_SLIDES.length].src} alt="Stage moment" />
+                </div>
+
+                <div className="hero-3d-card">
+                  <img src={currentSlide.src} alt={currentSlide.caption} />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 'auto 0 0 0',
+                      padding: '32px 18px 14px',
+                      background: 'linear-gradient(180deg, transparent, rgba(12, 4, 22, 0.94))',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-end',
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.68rem', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
+                        {currentSlide.tag} · 0{slideIdx + 1}/0{HERO_SLIDES.length}
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#fff' }}>{currentSlide.caption}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="nav-hamburger-btn"
+                        style={{ width: 30, height: 30 }}
+                        aria-label="Previous slide"
+                        onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-hamburger-btn"
+                        style={{ width: 30, height: 30 }}
+                        aria-label="Next slide"
+                        onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="hero-polaroid hero-polaroid-back"
+                  onClick={() => setSlideIdx((slideIdx + 2) % HERO_SLIDES.length)}
+                  title="Switch Highlight"
                 >
-                  <ChevronRight size={14} />
-                </button>
+                  <img src={HERO_SLIDES[(slideIdx + 2) % HERO_SLIDES.length].src} alt="Stage memory" />
+                </div>
               </div>
             </div>
           </div>
@@ -728,7 +747,7 @@ export default function HomePage({
         <div className="container">
           <div className="section-header">
             <div>
-              <span className="badge badge-gold" style={{ marginBottom: 8 }}>42+ Official Honors</span>
+              <div className="editorial-kicker">02 · 42 Official Honors</div>
               <h2 className="section-title">Our Categories</h2>
               <p className="section-sub">
                 From classical Odissi &amp; Sambalpuri folk to cinema, digital creators, technicians, and junior stars.
@@ -813,7 +832,7 @@ export default function HomePage({
         <div className="container">
           <div className="section-header">
             <div>
-              <span className="badge badge-purple" style={{ marginBottom: 8 }}>Verified Public Ballot</span>
+              <div className="editorial-kicker">03 · Verified Public Ballot</div>
               <h2 className="section-title">Featured Nominees &amp; Voting Highlights</h2>
               <p className="section-sub">
                 One phone-verified vote per category determines the winner based on highest public votes.
@@ -874,7 +893,7 @@ export default function HomePage({
         <div className="container">
           <div className="section-header">
             <div>
-              <span className="badge badge-gold" style={{ marginBottom: 8 }}>Captured On Stage</span>
+              <div className="editorial-kicker">04 · Captured On Stage</div>
               <h2 className="section-title">Awards Gallery Preview</h2>
             </div>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('gallery')}>
@@ -947,10 +966,11 @@ export default function HomePage({
               .map((s) => (
                 <div
                   key={s.id}
-                  className="card card-interactive"
+                  className="season-plaque"
                   style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10 }}
                   onClick={() => goSeason(s.id)}
                 >
+                  <span className="season-year-watermark">{String(s.event_date || '').slice(0, 4) || `S${s.season_number}`}</span>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                       <span className="badge badge-gold">Season {s.season_number}</span>
@@ -974,7 +994,7 @@ export default function HomePage({
       {/* 9. Founder Spotlight */}
       <section className="section scroll-reveal">
         <div className="container">
-          <div className="card" style={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 240px) minmax(0, 1fr)', gap: 24, alignItems: 'center' }}>
+          <div className="card win-founder-split">
             <img
               src={founder.photo || '/assets/founder.jpg'}
               alt={founder.name}
@@ -982,7 +1002,7 @@ export default function HomePage({
               style={{ width: '100%', height: 250, objectFit: 'cover', borderRadius: 16, border: '2px solid var(--gold)' }}
             />
             <div>
-              <span className="badge badge-gold" style={{ marginBottom: 10 }}>Organizer &amp; Managing Trustee</span>
+              <div className="editorial-kicker">05 · Trust Leadership</div>
               <h2 style={{ margin: '0 0 6px' }}>{founder.name}</h2>
               <p style={{ margin: '0 0 12px', color: 'var(--gold-bright)', fontWeight: 600 }}>
                 {founder.title} · {founder.role_note}
