@@ -501,123 +501,105 @@ export default function HomePage({
      ========================================================= */
   return (
     <div className="page-slice-enter">
-      {/* 1. 3D Multi-Plane Theatrical Stage Hero */}
+      {/* 1. Split Stage Hero: Clean Gradient Left + Expansive Vivid Image Right */}
       <section className="section" style={{ paddingTop: 22, paddingBottom: 20 }}>
         <div className="container">
-          <div className="win-hero-stage" style={{ display: 'block', padding: '44px 48px' }}>
-            <div className="win-hero-media" style={{ opacity: 0.38 }}>
-              <img src="/assets/auditorium-hero.jpg" alt="" />
+          <div className="win-hero-stage">
+            <div className="win-hero-media">
+              <img src={currentSlide.src} alt={currentSlide.caption} />
             </div>
             <div className="win-hero-scrim" aria-hidden="true" />
             <div className="win-stage-arc" aria-hidden="true" />
 
-            <div className="win-hero-split">
-              <div>
-                <div className="editorial-kicker">
-                  01 · Maa Majhighariani Entertainment Trust
-                </div>
-
-                <h1
-                  className="font-display"
-                  style={{
-                    fontSize: 'clamp(2.5rem, 4.3vw, 3.8rem)',
-                    lineHeight: 1.03,
-                    margin: '0 0 16px',
-                    textShadow: '0 10px 34px rgba(0,0,0,0.65)',
-                  }}
-                >
-                  <span style={{ color: '#fff8ec', display: 'block', fontSize: '0.74em', letterSpacing: '0.09em' }}>
-                    RAYAGADA
-                  </span>
-                  <span className="gold-gradient-text" style={{ display: 'block' }}>
-                    TALENTED
-                    <br />
-                    AWARDS
-                  </span>
-                </h1>
-
-                <p style={{ margin: '0 0 26px', color: 'rgba(250,245,236,0.9)', fontSize: '1.01rem', maxWidth: 500, lineHeight: 1.66 }}>
-                  {heroSubtitle}
-                </p>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
-                  <button
-                    type="button"
-                    className="btn btn-gold"
-                    onClick={() => onNavigate('register')}
-                  >
-                    Register Now <ArrowRight size={17} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => onNavigate('gallery')}
-                  >
-                    <Play size={16} /> Watch Highlights
-                  </button>
-                </div>
+            <div className="win-hero-copy">
+              <div className="editorial-kicker">
+                01 · Maa Majhighariani Entertainment Trust
               </div>
 
-              {/* Multi-plane interactive 3D Stage Card Stack */}
-              <div className="hero-3d-deck">
-                <div
-                  className="hero-polaroid hero-polaroid-top"
-                  onClick={() => setSlideIdx((slideIdx + 1) % HERO_SLIDES.length)}
-                  title="Switch Highlight"
-                >
-                  <img src={HERO_SLIDES[(slideIdx + 1) % HERO_SLIDES.length].src} alt="Stage moment" />
-                </div>
+              <h1
+                className="font-display"
+                style={{
+                  fontSize: 'clamp(2.45rem, 4.3vw, 3.75rem)',
+                  lineHeight: 1.03,
+                  margin: '0 0 16px',
+                  textShadow: '0 10px 34px rgba(0,0,0,0.65)',
+                }}
+              >
+                <span style={{ color: '#fff8ec', display: 'block', fontSize: '0.74em', letterSpacing: '0.09em' }}>
+                  RAYAGADA
+                </span>
+                <span className="gold-gradient-text" style={{ display: 'block' }}>
+                  TALENTED
+                  <br />
+                  AWARDS
+                </span>
+              </h1>
 
-                <div className="hero-3d-card">
-                  <img src={currentSlide.src} alt={currentSlide.caption} />
-                  <div
+              <p style={{ margin: '0 0 26px', color: 'rgba(250,245,236,0.92)', fontSize: '1.01rem', maxWidth: 460, lineHeight: 1.66 }}>
+                {heroSubtitle}
+              </p>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => onNavigate('register')}
+                >
+                  Register Now <ArrowRight size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => onNavigate('gallery')}
+                >
+                  <Play size={16} /> Watch Highlights
+                </button>
+              </div>
+            </div>
+
+            <div className="win-hero-controls">
+              <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#fff' }}>
+                <span style={{ color: 'var(--gold-bright)' }}>{currentSlide.tag}:</span> {currentSlide.caption}
+              </span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {HERO_SLIDES.map((s, idx) => (
+                  <button
+                    key={s.src}
+                    type="button"
+                    aria-label={`Slide ${idx + 1}`}
+                    onClick={() => setSlideIdx(idx)}
                     style={{
-                      position: 'absolute',
-                      inset: 'auto 0 0 0',
-                      padding: '32px 18px 14px',
-                      background: 'linear-gradient(180deg, transparent, rgba(12, 4, 22, 0.94))',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'flex-end',
-                      gap: 10,
+                      width: idx === slideIdx ? 18 : 6,
+                      height: 6,
+                      borderRadius: 999,
+                      border: 'none',
+                      padding: 0,
+                      cursor: 'pointer',
+                      background: idx === slideIdx ? 'var(--gold-bright)' : 'rgba(255,255,255,0.35)',
+                      transition: 'width 0.25s ease',
                     }}
-                  >
-                    <div>
-                      <div style={{ fontSize: '0.68rem', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
-                        {currentSlide.tag} · 0{slideIdx + 1}/0{HERO_SLIDES.length}
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#fff' }}>{currentSlide.caption}</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="nav-hamburger-btn"
-                        style={{ width: 30, height: 30 }}
-                        aria-label="Previous slide"
-                        onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
-                      >
-                        <ChevronLeft size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="nav-hamburger-btn"
-                        style={{ width: 30, height: 30 }}
-                        aria-label="Next slide"
-                        onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
-                      >
-                        <ChevronRight size={14} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  className="hero-polaroid hero-polaroid-back"
-                  onClick={() => setSlideIdx((slideIdx + 2) % HERO_SLIDES.length)}
-                  title="Switch Highlight"
+                  />
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className="nav-hamburger-btn"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Previous slide"
+                  onClick={() => setSlideIdx((p) => (p - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
                 >
-                  <img src={HERO_SLIDES[(slideIdx + 2) % HERO_SLIDES.length].src} alt="Stage memory" />
-                </div>
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="nav-hamburger-btn"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Next slide"
+                  onClick={() => setSlideIdx((p) => (p + 1) % HERO_SLIDES.length)}
+                >
+                  <ChevronRight size={14} />
+                </button>
               </div>
             </div>
           </div>

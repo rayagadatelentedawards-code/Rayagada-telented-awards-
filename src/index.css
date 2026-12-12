@@ -1815,13 +1815,13 @@ body[data-ui='android'] .footer {
   position: relative;
   border-radius: 28px;
   overflow: hidden;
-  border: 1px solid rgba(247, 210, 119, 0.34);
+  border: 1px solid rgba(247, 210, 119, 0.36);
   background:
-    radial-gradient(circle at 76% 42%, rgba(168, 85, 247, 0.34), transparent 52%),
-    radial-gradient(circle at 20% 25%, rgba(247, 210, 119, 0.14), transparent 46%),
-    linear-gradient(125deg, #130522 0%, #240b3e 56%, #130522 100%);
-  box-shadow: 0 32px 84px rgba(6, 1, 14, 0.76), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  min-height: 490px;
+    radial-gradient(circle at 22% 28%, rgba(168, 85, 247, 0.28), transparent 48%),
+    radial-gradient(circle at 8% 82%, rgba(247, 210, 119, 0.14), transparent 42%),
+    linear-gradient(125deg, #12041f 0%, #260a42 46%, #130522 100%);
+  box-shadow: 0 32px 84px rgba(6, 1, 14, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  min-height: 500px;
   display: flex;
   align-items: center;
 }
@@ -1831,7 +1831,7 @@ body[data-ui='android'] .footer {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 62%;
+  width: 64%;
   pointer-events: none;
   overflow: hidden;
 }
@@ -1840,9 +1840,10 @@ body[data-ui='android'] .footer {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 16%;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.78) 26%, #000 58%);
-  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.78) 26%, #000 58%);
+  object-position: center 15%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.72) 22%, #000 44%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.72) 22%, #000 44%);
+  filter: saturate(1.12) contrast(1.04) brightness(1.06);
   transition: transform 6s ease, opacity 0.55s ease;
 }
 
@@ -1854,21 +1855,21 @@ body[data-ui='android'] .footer {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, #130522 0%, rgba(19, 5, 34, 0.94) 36%, rgba(28, 9, 48, 0.36) 68%, rgba(19, 5, 34, 0.25) 100%),
-    linear-gradient(180deg, rgba(19, 5, 34, 0.12) 0%, rgba(19, 5, 34, 0.68) 100%);
+    linear-gradient(90deg, #130522 0%, rgba(23, 7, 39, 0.94) 33%, rgba(28, 9, 48, 0.28) 54%, transparent 72%),
+    linear-gradient(180deg, rgba(19, 5, 34, 0.05) 0%, rgba(19, 5, 34, 0.38) 100%);
   pointer-events: none;
 }
 
 .win-stage-arc {
   position: absolute;
-  right: 4%;
+  right: 6%;
   top: 50%;
-  width: 520px;
-  height: 520px;
+  width: 490px;
+  height: 490px;
   transform: translateY(-50%);
   border-radius: 50%;
-  border: 1.5px solid rgba(247, 210, 119, 0.32);
-  box-shadow: 0 0 42px rgba(247, 210, 119, 0.18), inset 0 0 36px rgba(168, 85, 247, 0.2);
+  border: 1.5px solid rgba(247, 210, 119, 0.3);
+  box-shadow: 0 0 36px rgba(247, 210, 119, 0.16);
   pointer-events: none;
   animation: goldSweepRing 8s ease-in-out infinite;
 }
@@ -1876,8 +1877,8 @@ body[data-ui='android'] .footer {
 .win-hero-copy {
   position: relative;
   z-index: 2;
-  padding: 52px 54px;
-  max-width: 630px;
+  padding: 50px 52px;
+  max-width: 560px;
 }
 
 .win-hero-controls {
@@ -2205,21 +2206,16 @@ body[data-ui='android'] .footer {
   align-items: center;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 820px) {
   .win-hero-stage {
     min-height: 410px;
-    padding: 28px 22px !important;
   }
   .win-hero-split,
   .win-founder-split {
     grid-template-columns: 1fr;
   }
-  .hero-3d-deck {
-    margin: 0 auto;
-    max-width: 420px;
-  }
   .win-hero-copy {
-    padding: 36px 28px;
+    padding: 36px 26px;
   }
   .win-hero-media {
     width: 100%;
