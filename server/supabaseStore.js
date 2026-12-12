@@ -7,6 +7,16 @@ import { AUDITORIUM_LAYOUT_SPEC } from './seatsSeed.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_MODE, normalizePhone, isValidPhone, getWindowState } from './auth.js';
 import { normalizeImageUpload } from './imageNormalize.js';
 import { createNotificationManager } from './notify.js';
+import {
+  safeEqual,
+  validateUploadedFile,
+  isSafeHttpUrl,
+  isSafeRedirectUrl,
+  sanitizeText,
+  maskEmail,
+  maskPhone,
+  maskTxnId,
+} from './security.js';
 
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'awards-uploads';
 
@@ -423,6 +433,13 @@ export function createSupabaseStore() {
   async function uploadFile(file, folder) {
     if (!file) return '';
     const rawBuffer = file.buffer || fs.readFileSync(file.path);
+    const check = validateUploadedFile(file, rawBuffer);
+    if (!check.ok) {
+      if (file.path && fs.existsSync(file.path)) fs.unlinkSync(file.path);
+      const err = new Error(check.error);
+      err.status = 400;
+      throw err;
+    }
     const normalized = await normalizeImageUpload(rawBuffer, file.mimetype);
     const ext =
       normalized.ext ||
@@ -471,21 +488,25 @@ export function createSupabaseStore() {
       .select('*')
       .eq('target', target)
       .eq('target_type', targetType)
-      .eq('code', String(code || '').trim())
       .eq('used', 0)
       .order('id', { ascending: false })
       .limit(1);
 
     const row = rows?.[0];
-    if (!row) return { ok: false, error: 'Invalid OTP code.' };
+    if (!row) return { ok: false, error: 'Invalid or expired OTP code.' };
     if (new Date(row.expires_at).getTime() < Date.now()) {
+      await sb.from('otp_codes').update({ used: 1 }).eq('id', row.id);
       return { ok: false, error: 'OTP has expired. Please request a new one.' };
+    }
+    if (!safeEqual(row.code, String(code || '').trim())) {
+      return { ok: false, error: 'Invalid OTP code.' };
     }
     await sb.from('otp_codes').update({ used: 1 }).eq('id', row.id);
     return { ok: true };
   }
 
   async function createSession(role, subjectId, identifier) {
+    await sb.from('sessions').delete().lt('expires_at', new Date().toISOString());
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     await sb.from('sessions').insert({ token, role, subject_id: subjectId, identifier, expires_at: expiresAt });
@@ -638,8 +659,12 @@ export function createSupabaseStore() {
 
       const passportFile = files?.passport_photo?.[0];
       const workFile = files?.work_file?.[0];
+      const cleanWorkLink = sanitizeText(fields.work_link || '', 500);
+      if (cleanWorkLink && !isSafeHttpUrl(cleanWorkLink)) {
+        return { status: 400, error: 'Work/performance link must start with http:// or https://.' };
+      }
       if (!passportFile) return { status: 400, error: 'Passport-size photograph is required.' };
-      if (!String(fields.work_link || '').trim() && !workFile) {
+      if (!cleanWorkLink && !workFile) {
         return { status: 400, error: 'Please provide either a work/performance link or upload a performance file.' };
       }
 
@@ -655,11 +680,11 @@ export function createSupabaseStore() {
           season_id: season.id,
           category_id: category.id,
           registration_code: regCode,
-          full_name: String(fields.full_name).trim(),
-          email: String(fields.email).trim(),
-          whatsapp: String(fields.whatsapp).trim(),
-          full_address: String(fields.full_address).trim(),
-          work_link: String(fields.work_link || '').trim(),
+          full_name: sanitizeText(fields.full_name, 120),
+          email: sanitizeText(fields.email, 160),
+          whatsapp: sanitizeText(fields.whatsapp, 30),
+          full_address: sanitizeText(fields.full_address, 300),
+          work_link: cleanWorkLink,
           work_file_path: workFilePath,
           passport_photo_path: passportPath,
           payment_status: 'pending',
@@ -762,7 +787,20 @@ export function createSupabaseStore() {
         data: {
           confirmation_state,
           participant: {
-            ...p,
+            id: p.id,
+            season_id: p.season_id,
+            category_id: p.category_id,
+            registration_code: p.registration_code,
+            full_name: p.full_name,
+            email: maskEmail(p.email),
+            whatsapp: maskPhone(p.whatsapp),
+            passport_photo_path: p.passport_photo_path,
+            payment_status: p.payment_status,
+            payment_amount: p.payment_amount,
+            payment_txn_id: maskTxnId(p.payment_txn_id),
+            payment_method: p.payment_method,
+            approval_status: p.approval_status,
+            created_at: p.created_at,
             category_name: category?.name || '',
             season_title: season?.title || '',
             season_number: season?.season_number || '',
@@ -1100,7 +1138,7 @@ export function createSupabaseStore() {
         email: clean,
         password: rawPassword,
       });
-      if (authErr || !authData?.user || rawPassword !== ADMIN_PASSWORD) {
+      if (authErr || !authData?.user || !safeEqual(rawPassword, ADMIN_PASSWORD)) {
         return { status: 401, error: 'Invalid administrator email or password.' };
       }
       const session = await createSession('admin', null, clean);
@@ -1120,11 +1158,12 @@ export function createSupabaseStore() {
       if (clean !== ADMIN_EMAIL) {
         return { status: 403, error: `Unauthorized email. Only the registered administrator (${ADMIN_EMAIL}) can access Admin Login.` };
       }
+      const safeRedirect = redirectTo && isSafeRedirectUrl(redirectTo) ? redirectTo : undefined;
       const { error } = await sbAuth.auth.signInWithOtp({
         email: clean,
         options: {
           shouldCreateUser: true,
-          emailRedirectTo: redirectTo || undefined,
+          emailRedirectTo: safeRedirect,
           data: { role: 'admin' },
         },
       });
@@ -1681,8 +1720,9 @@ export function createSupabaseStore() {
 
     async lookupSeatBookings(seasonId, q) {
       const clean = String(q || '').trim();
-      if (!clean) return { bookings: [] };
+      if (!clean || clean.length < 4) return { bookings: [] };
       const norm = normalizePhone(clean);
+      const isPhoneQuery = clean.replace(/[^\d]/g, '').length >= 8;
       const { data: rows } = await sb
         .from('seat_bookings')
         .select('*')
@@ -1692,10 +1732,19 @@ export function createSupabaseStore() {
       const matched = (rows || []).filter(
         (b) =>
           b.booking_code.toUpperCase() === clean.toUpperCase() ||
-          b.whatsapp === norm ||
-          b.whatsapp.includes(clean)
+          (isPhoneQuery && b.whatsapp === norm)
       );
-      return { bookings: matched.map((b) => formatSeatBooking(b)) };
+      return {
+        bookings: matched.map((b) => {
+          const fmt = formatSeatBooking(b);
+          return {
+            ...fmt,
+            whatsapp: maskPhone(fmt.whatsapp),
+            payment_txn_display: maskTxnId(fmt.payment_txn_display),
+            payment_txn_id: undefined,
+          };
+        }),
+      };
     },
 
     async getAdminSeats(seasonId) {

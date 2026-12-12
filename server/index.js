@@ -13,6 +13,22 @@ import { createSupabaseRouter } from './supabaseRouter.js';
 import { normalizeImageUpload } from './imageNormalize.js';
 import { createNotificationManager } from './notify.js';
 import {
+  securityHeaders,
+  originGuard,
+  createRateLimiter,
+  createBruteForceGuard,
+  getClientIp,
+  safeEqual,
+  validateUploadedFile,
+  isSafeHttpUrl,
+  sanitizeText,
+  maskEmail,
+  maskPhone,
+  maskTxnId,
+  getSecurityEvents,
+  recordSecurityEvent,
+} from './security.js';
+import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
   DEMO_MODE,
@@ -39,10 +55,33 @@ initSchema();
 seedDatabase();
 
 const app = express();
-app.use(express.json({ limit: '5mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(securityHeaders);
+app.use(originGuard);
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-app.use('/uploads', express.static(UPLOADS_DIR));
+const globalApiLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 240, name: 'global_api' });
+const sqliteAdminLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 12, name: 'admin_auth' });
+const sqliteVoterLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 15, name: 'voter_otp' });
+const sqliteAdminGuard = createBruteForceGuard({ maxFailures: 5, lockMs: 15 * 60 * 1000 });
+const sqliteVoterGuard = createBruteForceGuard({ maxFailures: 6, lockMs: 10 * 60 * 1000 });
+app.use('/api', globalApiLimiter);
+
+app.use(
+  '/uploads',
+  express.static(UPLOADS_DIR, {
+    setHeaders(res, filePath) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      const ext = path.extname(filePath).toLowerCase();
+      if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
+        res.setHeader('Content-Disposition', 'attachment');
+      }
+    },
+  })
+);
 app.use('/assets', express.static(path.join(ROOT_DIR, 'public', 'assets')));
 
 const storage = multer.diskStorage({
@@ -68,7 +107,17 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB max
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB max
+  fileFilter(req, file, cb) {
+    const check = validateUploadedFile(file);
+    if (!check.ok) {
+      recordSecurityEvent('blocked_upload', `${file.originalname || file.fieldname}: ${check.error}`, getClientIp(req));
+      const err = new Error(check.error);
+      err.status = 400;
+      return cb(err);
+    }
+    return cb(null, true);
+  },
 });
 
 const supabaseEnabled = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -387,6 +436,10 @@ app.post(
         work_link = '',
       } = req.body;
 
+      if (work_link && !isSafeHttpUrl(work_link)) {
+        return res.status(400).json({ error: 'Work/performance link must start with http:// or https://.' });
+      }
+
       const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(Number(season_id));
       if (!season) {
         return res.status(404).json({ error: 'Selected season not found.' });
@@ -544,7 +597,28 @@ app.get('/api/registrations/status', (req, res) => {
         : p.payment_txn_id
           ? 'pending_approval'
           : 'unpaid';
-  res.json({ confirmation_state, participant: p });
+  res.json({
+    confirmation_state,
+    participant: {
+      id: p.id,
+      season_id: p.season_id,
+      category_id: p.category_id,
+      registration_code: p.registration_code,
+      full_name: p.full_name,
+      email: maskEmail(p.email),
+      whatsapp: maskPhone(p.whatsapp),
+      passport_photo_path: p.passport_photo_path,
+      payment_status: p.payment_status,
+      payment_amount: p.payment_amount,
+      payment_txn_id: maskTxnId(p.payment_txn_id),
+      payment_method: p.payment_method,
+      approval_status: p.approval_status,
+      created_at: p.created_at,
+      category_name: p.category_name,
+      season_title: p.season_title,
+      season_number: p.season_number,
+    },
+  });
 });
 
 // Public nominee listing for a season
@@ -577,7 +651,7 @@ app.get('/api/seasons/:id/nominees', (req, res) => {
 // VOTER PHONE OTP & PROFILE / VOTING SYSTEM
 // ==========================================
 
-app.post('/api/voter/request-otp', async (req, res) => {
+app.post('/api/voter/request-otp', sqliteVoterLimiter, async (req, res) => {
   const { full_name, phone } = req.body || {};
   const normalized = normalizePhone(phone);
   if (!isValidPhone(normalized)) {
@@ -606,17 +680,24 @@ app.post('/api/voter/request-otp', async (req, res) => {
   });
 });
 
-app.post('/api/voter/verify-otp', (req, res) => {
+app.post('/api/voter/verify-otp', sqliteVoterLimiter, (req, res) => {
+  const ip = getClientIp(req);
   const { full_name, phone, otp } = req.body || {};
   const normalized = normalizePhone(phone);
   if (!isValidPhone(normalized)) {
     return res.status(400).json({ error: 'Invalid phone number.' });
   }
 
+  const guardKey = `voter:${ip}:${normalized}`;
+  const lock = sqliteVoterGuard.check(guardKey);
+  if (lock.blocked) return res.status(429).json({ error: lock.error });
+
   const check = verifyOtp(normalized, 'voter_phone', otp);
   if (!check.ok) {
+    sqliteVoterGuard.recordFailure(guardKey, ip, 'sqlite_voter_otp_fail');
     return res.status(400).json({ error: check.error });
   }
+  sqliteVoterGuard.clear(guardKey);
 
   let voter = db.prepare('SELECT * FROM voters WHERE phone = ?').get(normalized);
   if (!voter) {
@@ -846,7 +927,11 @@ app.post('/api/contact', (req, res) => {
 // ADMIN AUTH & CONSOLE APIS
 // ==========================================
 
-app.post('/api/admin/login', (req, res) => {
+app.post('/api/admin/login', sqliteAdminLimiter, (req, res) => {
+  const ip = getClientIp(req);
+  const lock = sqliteAdminGuard.check(`admin:${ip}`);
+  if (lock.blocked) return res.status(429).json({ error: lock.error });
+
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
 
@@ -854,14 +939,17 @@ app.post('/api/admin/login', (req, res) => {
     return res.status(400).json({ error: 'Admin email and password are required.' });
   }
   if (email !== ADMIN_EMAIL) {
+    sqliteAdminGuard.recordFailure(`admin:${ip}`, ip, 'sqlite_bad_admin_email');
     return res.status(403).json({
       error: `Unauthorized email. Only the fixed administrator (${ADMIN_EMAIL}) can access Admin Login.`,
     });
   }
-  if (password !== ADMIN_PASSWORD) {
+  if (!safeEqual(password, ADMIN_PASSWORD)) {
+    sqliteAdminGuard.recordFailure(`admin:${ip}`, ip, 'sqlite_bad_admin_password');
     return res.status(401).json({ error: 'Invalid administrator email or password.' });
   }
 
+  sqliteAdminGuard.clear(`admin:${ip}`);
   const session = createSession('admin', null, email);
   res.json({
     token: session.token,
@@ -1047,7 +1135,15 @@ app.get('/api/admin/notifications', requireAdmin, async (_req, res) => {
 });
 
 app.patch('/api/admin/notifications', requireAdmin, async (req, res) => {
-  res.json(await notifier.updateConfig(req.body || {}));
+  try {
+    res.json(await notifier.updateConfig(req.body || {}));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/security-events', requireAdmin, (_req, res) => {
+  res.json({ events: getSecurityEvents() });
 });
 
 app.post('/api/admin/notifications/test', requireAdmin, async (req, res) => {
@@ -1218,6 +1314,13 @@ app.post('/api/admin/participants/:id/reject-payment', requireAdmin, (req, res) 
 async function normalizeDiskFile(file, subdir) {
   if (!file) return '';
   const rawBuffer = fs.readFileSync(file.path);
+  const check = validateUploadedFile(file, rawBuffer);
+  if (!check.ok) {
+    if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+    const err = new Error(check.error);
+    err.status = 400;
+    throw err;
+  }
   const norm = await normalizeImageUpload(rawBuffer, file.mimetype);
   if (norm.converted) {
     const newName = `${path.basename(file.filename, path.extname(file.filename))}.jpg`;
@@ -1556,19 +1659,28 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
 app.get('/api/seasons/:id/seats/lookup', (req, res) => {
   const seasonId = Number(req.params.id);
   const q = String(req.query.q || '').trim();
-  if (!q) return res.json({ bookings: [] });
+  if (!q || q.length < 4) return res.json({ bookings: [] });
 
   const normalizedPhone = normalizePhone(q);
+  const isPhoneQuery = q.replace(/[^\d]/g, '').length >= 8;
   const rows = db
     .prepare(
       `SELECT * FROM seat_bookings
        WHERE season_id = ?
-         AND (UPPER(booking_code) = UPPER(?) OR whatsapp = ? OR whatsapp LIKE ?)
+         AND (UPPER(booking_code) = UPPER(?) ${isPhoneQuery ? 'OR whatsapp = ?' : ''})
        ORDER BY created_at DESC`
     )
-    .all(seasonId, q, normalizedPhone, `%${q}%`);
+    .all(...(isPhoneQuery ? [seasonId, q, normalizedPhone] : [seasonId, q]));
 
-  const bookings = rows.map(formatSqliteSeatBooking);
+  const bookings = rows.map((row) => {
+    const fmt = formatSqliteSeatBooking(row);
+    return {
+      ...fmt,
+      whatsapp: maskPhone(fmt.whatsapp),
+      payment_txn_display: maskTxnId(fmt.payment_txn_display),
+      payment_txn_id: undefined,
+    };
+  });
   res.json({ bookings });
 });
 
@@ -1683,6 +1795,12 @@ app.post('/api/admin/seat-bookings/:id/cancel', requireAdmin, (req, res) => {
     db.exec('ROLLBACK');
     res.status(500).json({ error: err.message });
   }
+});
+
+// Error middleware for Multer / security / upload validation errors
+app.use('/api', (err, _req, res, _next) => {
+  const status = err?.status || (err?.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
+  res.status(status).json({ error: err?.message || 'Request rejected by security policy.' });
 });
 
 // Serve built frontend in production (or whenever dist exists)

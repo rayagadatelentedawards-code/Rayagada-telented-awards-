@@ -1,7 +1,36 @@
 import express from 'express';
+import {
+  createRateLimiter,
+  createBruteForceGuard,
+  getClientIp,
+  getSecurityEvents,
+  recordSecurityEvent,
+} from './security.js';
 
 export function createSupabaseRouter(store, upload) {
   const router = express.Router();
+
+  const adminAuthLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 12,
+    name: 'admin_auth',
+    message: 'Too many admin authentication attempts. Please wait 15 minutes.',
+  });
+  const voterOtpLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 15,
+    name: 'voter_otp',
+    message: 'Too many OTP requests from your connection. Please wait a few minutes.',
+  });
+  const publicWriteLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    name: 'public_write',
+    message: 'Too many submissions in a short window. Please wait a few minutes.',
+  });
+
+  const adminBruteGuard = createBruteForceGuard({ maxFailures: 5, lockMs: 15 * 60 * 1000 });
+  const voterBruteGuard = createBruteForceGuard({ maxFailures: 6, lockMs: 10 * 60 * 1000 });
 
   function extractToken(req) {
     const header = req.headers.authorization || '';
@@ -76,6 +105,7 @@ export function createSupabaseRouter(store, upload) {
 
   router.post(
     '/api/registrations',
+    publicWriteLimiter,
     upload.fields([
       { name: 'passport_photo', maxCount: 1 },
       { name: 'work_file', maxCount: 1 },
@@ -108,7 +138,7 @@ export function createSupabaseRouter(store, upload) {
     res.json(await store.getSeasonNominees(Number(req.params.id), categoryId));
   }));
 
-  router.post('/api/voter/request-otp', asyncWrap(async (req, res) => {
+  router.post('/api/voter/request-otp', voterOtpLimiter, asyncWrap(async (req, res) => {
     const result = await store.requestVoterOtp(req.body?.full_name, req.body?.phone);
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.json({
@@ -119,9 +149,18 @@ export function createSupabaseRouter(store, upload) {
     });
   }));
 
-  router.post('/api/voter/verify-otp', asyncWrap(async (req, res) => {
+  router.post('/api/voter/verify-otp', voterOtpLimiter, asyncWrap(async (req, res) => {
+    const ip = getClientIp(req);
+    const guardKey = `voter:${ip}:${String(req.body?.phone || '').trim()}`;
+    const lock = voterBruteGuard.check(guardKey);
+    if (lock.blocked) return res.status(429).json({ error: lock.error });
+
     const result = await store.verifyVoterOtp(req.body?.full_name, req.body?.phone, req.body?.otp);
-    if (result.error) return res.status(result.status).json({ error: result.error });
+    if (result.error) {
+      voterBruteGuard.recordFailure(guardKey, ip, 'voter_otp_fail');
+      return res.status(result.status).json({ error: result.error });
+    }
+    voterBruteGuard.clear(guardKey);
     res.json(result.data);
   }));
 
@@ -151,19 +190,19 @@ export function createSupabaseRouter(store, upload) {
     res.json(await store.getGallery(seasonId, false));
   }));
 
-  router.post('/api/gallery/submit', upload.single('gallery_image'), asyncWrap(async (req, res) => {
+  router.post('/api/gallery/submit', publicWriteLimiter, upload.single('gallery_image'), asyncWrap(async (req, res) => {
     const result = await store.submitPublicGalleryImage(req.body || {}, req.file);
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.status(result.status).json(result.data);
   }));
 
-  router.post('/api/ratings', asyncWrap(async (req, res) => {
+  router.post('/api/ratings', publicWriteLimiter, asyncWrap(async (req, res) => {
     const result = await store.submitRating(req.body || {});
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.status(result.status).json(result.data);
   }));
 
-  router.post('/api/contact', asyncWrap(async (req, res) => {
+  router.post('/api/contact', publicWriteLimiter, asyncWrap(async (req, res) => {
     const { name, email, message } = req.body || {};
     if (!name?.trim() || !email?.trim() || !message?.trim()) {
       return res.status(400).json({ error: 'Name, email, and message are required.' });
@@ -171,13 +210,23 @@ export function createSupabaseRouter(store, upload) {
     res.status(201).json(await store.createContactMessage(req.body));
   }));
 
-  router.post('/api/admin/login', asyncWrap(async (req, res) => {
+  router.post('/api/admin/login', adminAuthLimiter, asyncWrap(async (req, res) => {
+    const ip = getClientIp(req);
+    const guardKey = `admin:${ip}`;
+    const lock = adminBruteGuard.check(guardKey);
+    if (lock.blocked) return res.status(429).json({ error: lock.error });
+
     const result = await store.loginAdmin(req.body?.email, req.body?.password);
-    if (result.error) return res.status(result.status).json({ error: result.error });
+    if (result.error) {
+      adminBruteGuard.recordFailure(guardKey, ip, 'admin_login_fail');
+      recordSecurityEvent('admin_login_rejected', `Failed login for ${String(req.body?.email || '').slice(0, 80)}`, ip);
+      return res.status(result.status).json({ error: result.error });
+    }
+    adminBruteGuard.clear(guardKey);
     res.json(result.data);
   }));
 
-  router.post('/api/admin/request-otp', asyncWrap(async (req, res) => {
+  router.post('/api/admin/request-otp', adminAuthLimiter, asyncWrap(async (req, res) => {
     const result = await store.requestAdminOtp(req.body?.email, req.body?.redirect_to);
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.json({
@@ -188,9 +237,18 @@ export function createSupabaseRouter(store, upload) {
     });
   }));
 
-  router.post('/api/admin/verify-otp', asyncWrap(async (req, res) => {
+  router.post('/api/admin/verify-otp', adminAuthLimiter, asyncWrap(async (req, res) => {
+    const ip = getClientIp(req);
+    const guardKey = `admin_otp:${ip}`;
+    const lock = adminBruteGuard.check(guardKey);
+    if (lock.blocked) return res.status(429).json({ error: lock.error });
+
     const result = await store.verifyAdminOtp(req.body?.email, req.body?.otp);
-    if (result.error) return res.status(result.status).json({ error: result.error });
+    if (result.error) {
+      adminBruteGuard.recordFailure(guardKey, ip, 'admin_otp_fail');
+      return res.status(result.status).json({ error: result.error });
+    }
+    adminBruteGuard.clear(guardKey);
     res.json(result.data);
   }));
 
@@ -335,8 +393,16 @@ export function createSupabaseRouter(store, upload) {
   }));
 
   router.patch('/api/admin/notifications', requireSbAdmin, asyncWrap(async (req, res) => {
-    res.json(await store.updateNotificationConfig(req.body || {}));
+    try {
+      res.json(await store.updateNotificationConfig(req.body || {}));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
   }));
+
+  router.get('/api/admin/security-events', requireSbAdmin, (_req, res) => {
+    res.json({ events: getSecurityEvents() });
+  });
 
   router.post('/api/admin/notifications/test', requireSbAdmin, asyncWrap(async (req, res) => {
     const out = await store.testNotification(req.body || {});
@@ -355,7 +421,7 @@ export function createSupabaseRouter(store, upload) {
     res.json(data);
   }));
 
-  router.post('/api/seasons/:id/seats/book', asyncWrap(async (req, res) => {
+  router.post('/api/seasons/:id/seats/book', publicWriteLimiter, asyncWrap(async (req, res) => {
     const body = req.body || {};
     if (!Array.isArray(body.seat_codes) || body.seat_codes.length === 0) {
       return res.status(400).json({ error: 'Please select at least one available seat.' });
@@ -407,7 +473,8 @@ export function createSupabaseRouter(store, upload) {
   }));
 
   router.use((err, _req, res, _next) => {
-    res.status(500).json({ error: err.message || 'Server error.' });
+    const status = err?.status || (err?.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
+    res.status(status).json({ error: err.message || 'Server error.' });
   });
 
   return router;

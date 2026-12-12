@@ -10,6 +10,7 @@ import {
   Trash2,
   Copy,
   BellRing,
+  ShieldCheck,
 } from 'lucide-react';
 import { apiRequest, formatDateTime } from '../api.js';
 
@@ -52,11 +53,16 @@ export default function AdminNotificationsTab({ onNotice }) {
   const [testSmsTo, setTestSmsTo] = useState('+919556578513');
   const [busy, setBusy] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [secEvents, setSecEvents] = useState([]);
 
   const loadConfig = async () => {
     try {
-      const res = await apiRequest('/api/admin/notifications', { auth: 'admin' });
+      const [res, sec] = await Promise.all([
+        apiRequest('/api/admin/notifications', { auth: 'admin' }),
+        apiRequest('/api/admin/security-events', { auth: 'admin' }).catch(() => ({ events: [] })),
+      ]);
       setData(res);
+      setSecEvents(sec?.events || []);
       if (res?.config) {
         setForm((prev) => ({
           ...prev,
@@ -473,6 +479,40 @@ export default function AdminNotificationsTab({ onNotice }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      {/* Security Shield Monitor */}
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+          <div>
+            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ShieldCheck size={18} color="#6ee7b7" /> Tight Security Shield &amp; Blocked Attacks
+            </h3>
+            <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Active protections: Brute-force 15-min lockout, Rate limits, Strict CSP/CORS Origin Guard, Unsafe HTML/SVG Upload Blocker, SSRF Webhook Filter, and Masked Public Lookups.
+            </p>
+          </div>
+          <span className="badge badge-green">Active</span>
+        </div>
+        {!secEvents.length ? (
+          <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '0.86rem' }}>
+            Zero suspicious attack attempts blocked in the current server uptime window.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {secEvents.slice(0, 15).map((ev) => (
+              <div key={ev.id} className="card-soft" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '10px 12px', fontSize: '0.82rem' }}>
+                <div>
+                  <span className="badge badge-crimson" style={{ marginRight: 8, fontSize: '0.65rem' }}>{ev.type}</span>
+                  <span>{ev.detail}</span>
+                </div>
+                <span style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>
+                  IP: {ev.ip} · {formatDateTime(ev.created_at)}
+                </span>
+              </div>
+            ))}
           </div>
         )}
       </div>

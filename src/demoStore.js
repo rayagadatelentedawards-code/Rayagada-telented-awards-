@@ -905,6 +905,10 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     return { ok: true };
   }
 
+  if (pathname === '/api/admin/security-events' && method === 'GET') {
+    return { events: [] };
+  }
+
   if (pathname === '/api/admin/seasons' && method === 'POST') {
     if (data.is_current) state.seasons.forEach((s) => (s.is_current = 0));
     const created = { id: ++state.nextId, ...data, season_number: Number(data.season_number), registration_fee: Number(data.registration_fee), results_published: 0, is_current: data.is_current ? 1 : 0 };

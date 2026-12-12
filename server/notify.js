@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { ADMIN_EMAIL, normalizePhone } from './auth.js';
+import { isSafeWebhookUrl } from './security.js';
 
 export const DEFAULT_NOTIFICATION_CONFIG = {
   email_mode: process.env.GMAIL_WEBHOOK_URL
@@ -202,6 +203,15 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
       return v;
     };
 
+    const nextGmailHook = secretField('gmail_webhook_url');
+    const nextSmsHook = secretField('sms_webhook_url');
+    if (nextGmailHook && !isSafeWebhookUrl(nextGmailHook)) {
+      throw new Error('Gmail webhook URL must use HTTPS and a public host.');
+    }
+    if (nextSmsHook && !isSafeWebhookUrl(nextSmsHook)) {
+      throw new Error('SMS webhook URL must use HTTPS and a public host.');
+    }
+
     const next = {
       ...cur,
       email_mode: ['none', 'brevo', 'gmail_webhook', 'resend'].includes(body.email_mode) ? body.email_mode : cur.email_mode,
@@ -214,11 +224,11 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         body.admin_notify_phone !== undefined ? normalizePhone(body.admin_notify_phone) || cur.admin_notify_phone : cur.admin_notify_phone,
       brevo_api_key: secretField('brevo_api_key'),
       resend_api_key: secretField('resend_api_key'),
-      gmail_webhook_url: secretField('gmail_webhook_url'),
+      gmail_webhook_url: nextGmailHook,
       httpsms_api_key: secretField('httpsms_api_key'),
       httpsms_from_phone:
         body.httpsms_from_phone !== undefined ? normalizePhone(body.httpsms_from_phone) : cur.httpsms_from_phone,
-      sms_webhook_url: secretField('sms_webhook_url'),
+      sms_webhook_url: nextSmsHook,
       fast2sms_api_key: secretField('fast2sms_api_key'),
       triggers: {
         ...cur.triggers,
@@ -296,6 +306,7 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         ok = res.ok;
         if (!ok) errMsg = await res.text().catch(() => `HTTP ${res.status}`);
       } else if (cfg.email_mode === 'gmail_webhook') {
+        if (!isSafeWebhookUrl(cfg.gmail_webhook_url)) throw new Error('Blocked unsafe Gmail webhook URL.');
         const res = await fetch(cfg.gmail_webhook_url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -379,6 +390,7 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         ok = res.ok;
         if (!ok) errMsg = await res.text().catch(() => `HTTP ${res.status}`);
       } else if (cfg.sms_mode === 'webhook') {
+        if (!isSafeWebhookUrl(cfg.sms_webhook_url)) throw new Error('Blocked unsafe SMS webhook URL.');
         const res = await fetch(cfg.sms_webhook_url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

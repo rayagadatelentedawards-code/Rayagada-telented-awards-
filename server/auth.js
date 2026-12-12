@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from './db.js';
+import { safeEqual } from './security.js';
 
 export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'rayagadatelentedawards@gmail.com').trim().toLowerCase();
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Rayagada@2024';
@@ -64,16 +65,20 @@ export function verifyOtp(target, targetType, code) {
   const row = db
     .prepare(
       `SELECT * FROM otp_codes
-       WHERE target = ? AND target_type = ? AND code = ? AND used = 0
+       WHERE target = ? AND target_type = ? AND used = 0
        ORDER BY id DESC LIMIT 1`
     )
-    .get(target, targetType, String(code || '').trim());
+    .get(target, targetType);
 
   if (!row) {
-    return { ok: false, error: 'Invalid OTP code.' };
+    return { ok: false, error: 'Invalid or expired OTP code.' };
   }
   if (new Date(row.expires_at).getTime() < Date.now()) {
+    db.prepare('UPDATE otp_codes SET used = 1 WHERE id = ?').run(row.id);
     return { ok: false, error: 'OTP has expired. Please request a new one.' };
+  }
+  if (!safeEqual(row.code, String(code || '').trim())) {
+    return { ok: false, error: 'Invalid OTP code.' };
   }
 
   db.prepare('UPDATE otp_codes SET used = 1 WHERE id = ?').run(row.id);
@@ -81,6 +86,7 @@ export function verifyOtp(target, targetType, code) {
 }
 
 export function createSession(role, subjectId, identifier) {
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(new Date().toISOString());
   const token = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   db.prepare(
