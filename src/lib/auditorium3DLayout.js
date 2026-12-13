@@ -10,11 +10,11 @@ export const HALL_BOUNDS = {
 export const STAGE_CENTER = [0, 2.85, -17.6];
 
 export const SEAT_COLORS = {
-  available: '#15803d', // Rich auditorium emerald fabric
-  booked: '#991b1b',    // Classic auditorium crimson fabric
+  available: '#1a7540', // Deep natural emerald theater velvet
+  booked: '#9a1c26',    // Classic auditorium burgundy crimson
   selected: '#eab308',  // Satin champagne gold
-  reserved: '#ea580c',  // Warm amber hold
-  unavailable: '#475569', // Matte slate grey
+  reserved: '#d97706',  // Warm amber hold
+  unavailable: '#475569', // Matte charcoal cloth
 };
 
 export const CAMERA_PRESETS = {
@@ -107,7 +107,7 @@ export function computeAuditoriumSeats3D(seats = []) {
         x = rowLinearX(posIdx, count, -10.9, -0.9, 0);
         z = isRear ? 12.1 : 10.6;
         y = isRear ? 4.78 : 4.35;
-        yaw = Math.atan2(-x, -16 - z) * 0.25;
+        yaw = Math.atan2(x, Math.max(1, 16 + z)) * 0.22;
         sightlineNote = isRear
           ? 'Elevated upper balcony rear tier overlooking the entire hall.'
           : 'Balcony front row right behind the cream & steel balustrade.';
@@ -118,7 +118,7 @@ export function computeAuditoriumSeats3D(seats = []) {
         x = rowLinearX(posIdx, count, 0.9, 10.9, 0);
         z = isRear ? 12.1 : 10.6;
         y = isRear ? 4.78 : 4.35;
-        yaw = Math.atan2(-x, -16 - z) * 0.25;
+        yaw = Math.atan2(x, Math.max(1, 16 + z)) * 0.22;
         sightlineNote = isRear
           ? 'Elevated right balcony rear tier with panoramic hall sightline.'
           : 'Right balcony front row overlooking Main Arena & stage LED wall.';
@@ -129,7 +129,7 @@ export function computeAuditoriumSeats3D(seats = []) {
         x = rowLinearX(posIdx, count, -9.8, 9.8, 1.1);
         z = isRear ? 8.7 : 7.8;
         y = isRear ? 1.98 : 1.78;
-        yaw = Math.atan2(-x, -16 - z) * 0.2;
+        yaw = Math.atan2(x, Math.max(1, 16 + z)) * 0.18;
         sightlineNote = 'Terraced artist seating beneath balcony soffit — natural stage framing.';
         break;
       }
@@ -140,7 +140,7 @@ export function computeAuditoriumSeats3D(seats = []) {
         x = rowLinearX(posIdx, count, -halfSpan, halfSpan, 1.0);
         z = 1.4 + rIdx * 0.88;
         y = 0.82 + rIdx * 0.135;
-        yaw = Math.atan2(-x, -16 - z) * 0.16;
+        yaw = Math.atan2(x, Math.max(1, 16 + z)) * 0.14;
         sightlineNote = 'Elevated mid-rear arena row with full-stage audio & LED visibility.';
         break;
       }
@@ -150,7 +150,7 @@ export function computeAuditoriumSeats3D(seats = []) {
         x = rowLinearX(posIdx, count, -8.8, 8.8, 0.9);
         z = -4.2 + rIdx * 0.88;
         y = 0.26 + rIdx * 0.085;
-        yaw = Math.atan2(-x, -16 - z) * 0.14;
+        yaw = Math.atan2(x, Math.max(1, 16 + z)) * 0.12;
         sightlineNote = 'Balanced center-hall acoustic sweet spot facing the LED stage.';
         break;
       }
@@ -184,7 +184,7 @@ export function computeAuditoriumSeats3D(seats = []) {
         x = rowLinearX(posIdx, count, -5.8, 5.8, 0.9);
         z = -9.2 + rIdx * 0.92;
         y = 0.06 + rIdx * 0.03;
-        yaw = Math.atan2(-x, -17 - z) * 0.1;
+        yaw = Math.atan2(x, Math.max(1, 17 + z)) * 0.08;
         sightlineNote = 'Prime front-block close-up view directly facing stage performers.';
         break;
       }

@@ -231,7 +231,7 @@ export function createVelvetCarpetPBR() {
 }
 
 /**
- * Generates woven upholstery fabric map + bump (white-tinted grayscale so per-instance colors remain crisp!).
+ * Generates quilted auditorium upholstery fabric with stitched lumbar channels, piping, and micro-weave bump.
  */
 export function createSeatFabricPBR() {
   const size = 256;
@@ -247,17 +247,22 @@ export function createSeatFabricPBR() {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
-      const rib = (Math.sin(x * 0.7) * 5 + Math.cos(y * 0.7) * 5) + (hash2D(x, y) - 0.5) * 14;
-      // Edge cushion stitch shading
+      // Soft woven twill + center tufted vertical channel seams
+      const weave = (Math.sin(x * 0.95 + y * 0.4) * 4 + Math.cos(y * 0.95) * 4) + (hash2D(x, y) - 0.5) * 16;
+      const centerSeam = Math.exp(-Math.pow((x - 128) / 3.5, 2)) * -32;
+      const sideSeamL = Math.exp(-Math.pow((x - 52) / 3.2, 2)) * -24;
+      const sideSeamR = Math.exp(-Math.pow((x - 204) / 3.2, 2)) * -24;
+      const horizSeam = Math.exp(-Math.pow((y - 168) / 3.5, 2)) * -26;
       const edgeDist = Math.min(x, y, size - 1 - x, size - 1 - y);
-      const stitchShade = edgeDist < 10 ? -18 : edgeDist < 14 ? 8 : 0;
-      const val = Math.min(255, Math.max(165, Math.round(234 + rib + stitchShade)));
+      const bolsterShade = edgeDist < 12 ? -24 : edgeDist < 20 ? 10 : 0;
+
+      const val = Math.min(255, Math.max(125, Math.round(234 + weave + centerSeam + sideSeamL + sideSeamR + horizSeam + bolsterShade)));
       cImg.data[i] = val;
       cImg.data[i + 1] = val;
       cImg.data[i + 2] = val;
       cImg.data[i + 3] = 255;
 
-      const bv = Math.min(255, Math.max(0, Math.round(132 + rib * 4)));
+      const bv = Math.min(255, Math.max(0, Math.round(135 + weave * 3 + (centerSeam + sideSeamL + sideSeamR + horizSeam) * 2.2)));
       bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bv;
       bImg.data[i + 3] = 255;
     }
@@ -267,6 +272,10 @@ export function createSeatFabricPBR() {
 
   const map = new THREE.CanvasTexture(cCan);
   const bumpMap = new THREE.CanvasTexture(bCan);
+  [map, bumpMap].forEach((t) => {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+  });
   map.colorSpace = THREE.SRGBColorSpace;
   return { map, bumpMap };
 }

@@ -123,6 +123,80 @@ function createRoundedBoxGeo(width, height, depth, radius = 0.03) {
   return geo;
 }
 
+function normalizeExtrudeUVs(geo, axisU = 'x', axisV = 'y') {
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const spanU = Math.max(1e-4, bb.max[axisU] - bb.min[axisU]);
+  const spanV = Math.max(1e-4, bb.max[axisV] - bb.min[axisV]);
+  const idxU = axisU === 'x' ? 0 : axisU === 'y' ? 1 : 2;
+  const idxV = axisV === 'x' ? 0 : axisV === 'y' ? 1 : 2;
+  for (let i = 0; i < pos.count; i++) {
+    const valU = idxU === 0 ? pos.getX(i) : idxU === 1 ? pos.getY(i) : pos.getZ(i);
+    const valV = idxV === 0 ? pos.getX(i) : idxV === 1 ? pos.getY(i) : pos.getZ(i);
+    uv.setXY(i, (valU - bb.min[axisU]) / spanU, (valV - bb.min[axisV]) / spanV);
+  }
+  uv.needsUpdate = true;
+}
+
+function createErgonomicBackGeo(width = 0.38, height = 0.54, depth = 0.075, bevel = 0.018) {
+  const hw = width / 2 - bevel;
+  const hh = height / 2 - bevel;
+  const waist = hw * 0.9;
+  const crown = hh + 0.022;
+  const shape = new THREE.Shape();
+  shape.moveTo(-waist, -hh);
+  shape.quadraticCurveTo(0, -hh - 0.008, waist, -hh);
+  shape.quadraticCurveTo(hw + bevel * 0.2, 0, hw, hh - 0.04);
+  shape.quadraticCurveTo(hw, hh, hw * 0.62, crown * 0.98);
+  shape.quadraticCurveTo(0, crown + 0.014, -hw * 0.62, crown * 0.98);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - 0.04);
+  shape.quadraticCurveTo(-hw - bevel * 0.2, 0, -waist, -hh);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.016, depth - bevel * 2),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 4,
+    curveSegments: 10,
+  });
+  geo.center();
+  normalizeExtrudeUVs(geo, 'x', 'y');
+  return geo;
+}
+
+function createRearShellGeo(width = 0.405, height = 0.56, depth = 0.024, bevel = 0.008) {
+  return createErgonomicBackGeo(width, height, depth, bevel);
+}
+
+function createWaterfallSeatGeo(width = 0.39, height = 0.092, depth = 0.4, bevel = 0.016) {
+  // Draw ZY side profile in XY (+x_shape maps to front -Z after rotateY(PI/2))
+  const hd = depth / 2 - bevel;
+  const hh = height / 2 - bevel;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hd, -hh + 0.008);
+  shape.lineTo(hd - 0.055, -hh);
+  shape.quadraticCurveTo(hd, -hh, hd, -hh + 0.025);
+  shape.quadraticCurveTo(hd, hh + 0.004, hd - 0.06, hh + 0.012);
+  shape.quadraticCurveTo(0, hh - 0.006, -hd + 0.02, hh + 0.01);
+  shape.quadraticCurveTo(-hd, hh + 0.008, -hd, -hh + 0.008);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.04, width - bevel * 2),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 4,
+    curveSegments: 10,
+  });
+  geo.rotateY(Math.PI / 2);
+  geo.center();
+  normalizeExtrudeUVs(geo, 'x', 'z');
+  return geo;
+}
+
 function StageLedScreen({ stageConfig, accentColor }) {
   const [posterTex, setPosterTex] = useState(null);
   const fallbackTex = useMemo(() => createDynamicLedTexture(stageConfig), [
@@ -673,15 +747,21 @@ function InstancedAuditoriumSeats({
   onSelectSeat,
 }) {
   const cushionRef = useRef(null);
+  const panRef = useRef(null);
   const backRef = useRef(null);
+  const shellRef = useRef(null);
   const armLeftRef = useRef(null);
   const armRightRef = useRef(null);
-  const pedestalRef = useRef(null);
+  const legLeftRef = useRef(null);
+  const legRightRef = useRef(null);
 
   const fabricPBR = useMemo(() => createSeatFabricPBR(), []);
-  const cushionGeo = useMemo(() => createRoundedBoxGeo(0.41, 0.11, 0.41, 0.025), []);
-  const backGeo = useMemo(() => createRoundedBoxGeo(0.41, 0.56, 0.095, 0.025), []);
-  const armGeo = useMemo(() => createRoundedBoxGeo(0.045, 0.06, 0.34, 0.012), []);
+  const cushionGeo = useMemo(() => createWaterfallSeatGeo(0.39, 0.095, 0.4, 0.016), []);
+  const panGeo = useMemo(() => createRoundedBoxGeo(0.395, 0.026, 0.37, 0.008), []);
+  const backGeo = useMemo(() => createErgonomicBackGeo(0.38, 0.54, 0.075, 0.018), []);
+  const shellGeo = useMemo(() => createRearShellGeo(0.405, 0.56, 0.024, 0.008), []);
+  const armGeo = useMemo(() => createRoundedBoxGeo(0.044, 0.045, 0.34, 0.014), []);
+  const legGeo = useMemo(() => createRoundedBoxGeo(0.036, 0.5, 0.055, 0.008), []);
 
   const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -689,53 +769,51 @@ function InstancedAuditoriumSeats({
 
   useEffect(() => {
     const cMesh = cushionRef.current;
+    const pMesh = panRef.current;
     const bMesh = backRef.current;
+    const sMesh = shellRef.current;
     const aL = armLeftRef.current;
     const aR = armRightRef.current;
-    const pMesh = pedestalRef.current;
-    if (!cMesh || !bMesh || !aL || !aR || !pMesh) return;
+    const lL = legLeftRef.current;
+    const lR = legRightRef.current;
+    if (!cMesh || !pMesh || !bMesh || !sMesh || !aL || !aR || !lL || !lR) return;
+
+    dummy.rotation.order = 'YXZ';
 
     seats3D.forEach((seat, i) => {
       const [x, y, z] = seat.position3D;
       const yaw = seat.yaw || 0;
       const scaleW = seat.isSofa ? 1.32 : 1.0;
-      const armOffset = 0.225 * scaleW;
+      const armOffset = 0.214 * scaleW;
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
 
-      // Upholstered Cushion
-      dummy.position.set(x, y + 0.36, z);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(scaleW, 1, 1);
-      dummy.updateMatrix();
-      cMesh.setMatrixAt(i, dummy.matrix);
+      const placePart = (mesh, lx, ly, lz, pitch = 0, sx = 1, sy = 1, sz = 1) => {
+        dummy.position.set(
+          x + lx * cosY + lz * sinY,
+          y + ly,
+          z - lx * sinY + lz * cosY
+        );
+        dummy.rotation.set(pitch, yaw, 0);
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      };
 
-      // Contoured Reclined Backrest
-      dummy.position.set(x - sinY * 0.16, y + 0.67, z + cosY * 0.16);
-      dummy.rotation.set(0.14, yaw, 0);
-      dummy.scale.set(scaleW, seat.isSofa ? 1.06 : 1.0, 1);
-      dummy.updateMatrix();
-      bMesh.setMatrixAt(i, dummy.matrix);
+      // Sculpted Waterfall Cushion & Dark Molded Seat Pan
+      placePart(cMesh, 0, 0.375, -0.015, 0.045, scaleW, 1, 1);
+      placePart(pMesh, 0, 0.322, 0.005, 0.045, scaleW, 1, 1);
 
-      // Thin Left Armrest & Right Armrest
-      dummy.position.set(x - cosY * armOffset, y + 0.49, z - sinY * armOffset);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      aL.setMatrixAt(i, dummy.matrix);
+      // Ergonomic Contoured Velvet Backrest & Satin-Black Molded ABS Rear Shell
+      const backScaleY = seat.isSofa ? 1.06 : 1.0;
+      placePart(bMesh, 0, 0.685, 0.162, 0.16, scaleW, backScaleY, 1);
+      placePart(sMesh, 0, 0.692, 0.205, 0.16, scaleW, backScaleY, 1);
 
-      dummy.position.set(x + cosY * armOffset, y + 0.49, z + sinY * armOffset);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      aR.setMatrixAt(i, dummy.matrix);
-
-      // Center Steel Stanchion Pedestal
-      dummy.position.set(x, y + 0.18, z + 0.04);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      pMesh.setMatrixAt(i, dummy.matrix);
+      // Left & Right Padded Armrests + Dual Steel Floor Stanchion Legs
+      placePart(aL, -armOffset, 0.505, 0.01, 0.02, 1, 1, 1);
+      placePart(aR, armOffset, 0.505, 0.01, 0.02, 1, 1, 1);
+      placePart(lL, -armOffset, 0.25, 0.03, 0, 1, 1, 1);
+      placePart(lR, armOffset, 0.25, 0.03, 0, 1, 1, 1);
 
       let hex = SEAT_COLORS.available;
       if (seat.effective_status === 'unavailable') hex = SEAT_COLORS.unavailable;
@@ -744,7 +822,7 @@ function InstancedAuditoriumSeats({
       else if (seat.effective_status === 'reserved') hex = SEAT_COLORS.reserved;
 
       if (hoveredCode === seat.seat_code && hex === SEAT_COLORS.available) {
-        hex = '#22c55e';
+        hex = '#249452';
       }
 
       colorTmp.set(hex);
@@ -752,7 +830,7 @@ function InstancedAuditoriumSeats({
       bMesh.setColorAt(i, colorTmp);
     });
 
-    [cMesh, bMesh, aL, aR, pMesh].forEach((m) => {
+    [cMesh, pMesh, bMesh, sMesh, aL, aR, lL, lR].forEach((m) => {
       m.instanceMatrix.needsUpdate = true;
     });
     if (cMesh.instanceColor) cMesh.instanceColor.needsUpdate = true;
@@ -785,6 +863,7 @@ function InstancedAuditoriumSeats({
 
   return (
     <group>
+      {/* Velvet Sculpted Seat Cushions */}
       <instancedMesh
         ref={cushionRef}
         args={[cushionGeo, null, seats3D.length]}
@@ -794,15 +873,24 @@ function InstancedAuditoriumSeats({
         castShadow
         receiveShadow
       >
-        <meshStandardMaterial
+        <meshPhysicalMaterial
           map={fabricPBR.map}
           bumpMap={fabricPBR.bumpMap}
-          bumpScale={0.015}
-          roughness={0.86}
-          metalness={0.02}
+          bumpScale={0.022}
+          roughness={0.9}
+          metalness={0.0}
+          sheen={0.55}
+          sheenRoughness={0.78}
+          sheenColor="#ffffff"
         />
       </instancedMesh>
 
+      {/* Dark Under-Seat Molded Pans */}
+      <instancedMesh ref={panRef} args={[panGeo, null, seats3D.length]} castShadow>
+        <meshStandardMaterial color="#14151b" roughness={0.48} metalness={0.22} />
+      </instancedMesh>
+
+      {/* Velvet Ergonomic Contoured Backrests */}
       <instancedMesh
         ref={backRef}
         args={[backGeo, null, seats3D.length]}
@@ -810,30 +898,47 @@ function InstancedAuditoriumSeats({
         onPointerMove={handlePointerMove}
         onPointerOut={handlePointerOut}
         castShadow
+        receiveShadow
       >
-        <meshStandardMaterial
+        <meshPhysicalMaterial
           map={fabricPBR.map}
           bumpMap={fabricPBR.bumpMap}
-          bumpScale={0.015}
-          roughness={0.88}
-          metalness={0.02}
+          bumpScale={0.022}
+          roughness={0.9}
+          metalness={0.0}
+          sheen={0.55}
+          sheenRoughness={0.78}
+          sheenColor="#ffffff"
         />
       </instancedMesh>
 
-      {/* Left Armrests */}
-      <instancedMesh ref={armLeftRef} args={[armGeo, null, seats3D.length]}>
-        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.25} />
+      {/* Satin-Black ABS Molded Rear Outer Back-Shells */}
+      <instancedMesh
+        ref={shellRef}
+        args={[shellGeo, null, seats3D.length]}
+        onClick={handlePointerClick}
+        onPointerMove={handlePointerMove}
+        onPointerOut={handlePointerOut}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial color="#13141a" roughness={0.36} metalness={0.18} />
       </instancedMesh>
 
-      {/* Right Armrests */}
-      <instancedMesh ref={armRightRef} args={[armGeo, null, seats3D.length]}>
-        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.25} />
+      {/* Left & Right Matte Armrest Pads */}
+      <instancedMesh ref={armLeftRef} args={[armGeo, null, seats3D.length]} castShadow>
+        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.22} />
+      </instancedMesh>
+      <instancedMesh ref={armRightRef} args={[armGeo, null, seats3D.length]} castShadow>
+        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.22} />
       </instancedMesh>
 
-      {/* Pedestal Stanchions */}
-      <instancedMesh ref={pedestalRef} args={[null, null, seats3D.length]}>
-        <cylinderGeometry args={[0.045, 0.08, 0.34, 8]} />
-        <meshStandardMaterial color="#27272f" metalness={0.75} roughness={0.28} />
+      {/* Dual Dark Steel Side Floor Stanchion Legs */}
+      <instancedMesh ref={legLeftRef} args={[legGeo, null, seats3D.length]} castShadow>
+        <meshStandardMaterial color="#20222b" metalness={0.72} roughness={0.34} />
+      </instancedMesh>
+      <instancedMesh ref={legRightRef} args={[legGeo, null, seats3D.length]} castShadow>
+        <meshStandardMaterial color="#20222b" metalness={0.72} roughness={0.34} />
       </instancedMesh>
 
       {/* Warm Gold Selection Floor Halo Rings */}
@@ -845,7 +950,7 @@ function InstancedAuditoriumSeats({
             position={[s.position3D[0], s.position3D[1] + 0.04, s.position3D[2]]}
             rotation={[-Math.PI / 2, 0, 0]}
           >
-            <ringGeometry args={[0.25, 0.32, 24]} />
+            <ringGeometry args={[0.24, 0.3, 24]} />
             <meshBasicMaterial color="#fde047" />
           </mesh>
         ))}

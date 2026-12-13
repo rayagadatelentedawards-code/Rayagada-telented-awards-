@@ -246,7 +246,7 @@ function initSeasonSeats(seat_sections, seats_by_season, seasonId) {
           row_label: row,
           seat_number: num,
           seat_code: `${sec.code}-${row}-${num}`,
-          status,
+          status: 'available',
           booking_id: null,
           sort_order: sort++,
         });
