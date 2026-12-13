@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, X, Megaphone } from 'lucide-react';
 import { formatDateTime } from '../api.js';
+import { showBrowserNotification } from '../lib/browserAlerts.js';
 
 const SEEN_KEY = 'rta_seen_ann_id';
 
@@ -20,18 +21,12 @@ export default function LiveNotificationToast({ announcements = [], uiMode = 'wi
       if (seenId !== latest.id) {
         localStorage.setItem(SEEN_KEY, latest.id);
         setVisibleToast(latest);
-
-        // Fire native browser/Android notification if visitor granted permission
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-          try {
-            new Notification(latest.title, {
-              body: latest.message,
-              icon: '/assets/mmet-logo.jpg',
-            });
-          } catch {
-            // ignore unsupported Notification constructor inside WebView
-          }
-        }
+        void showBrowserNotification({
+          title: latest.title,
+          body: latest.message,
+          tag: latest.id,
+          url: '/#/seasons',
+        });
       }
     } catch {
       // ignore storage restrictions

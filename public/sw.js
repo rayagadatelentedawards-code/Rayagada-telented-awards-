@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rta-pwa-v3';
+const CACHE_NAME = 'rta-pwa-v4';
 const CORE_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -66,6 +66,24 @@ self.addEventListener('fetch', (event) => {
         .catch(() => cached);
 
       return cached || networkFetch;
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification?.data?.url || '/#/seasons';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.focus();
+          if ('navigate' in client) return client.navigate(targetUrl).catch(() => client);
+          return client;
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+      return null;
     })
   );
 });

@@ -17,6 +17,7 @@ import {
   Megaphone,
 } from 'lucide-react';
 import { formatDateTime } from '../api';
+import { showBrowserNotification } from '../lib/browserAlerts.js';
 
 const DESKTOP_LINKS = [
   { id: 'home', label: 'Home' },
@@ -60,6 +61,14 @@ export default function Navbar({
     try {
       const p = await Notification.requestPermission();
       setNotifPerm(p);
+      if (p === 'granted') {
+        void showBrowserNotification({
+          title: 'Rayagada Talented Awards Alerts Enabled',
+          body: 'You will now receive official season updates, voting alerts, and ceremony announcements.',
+          tag: 'rta-welcome-alert',
+          url: '/#/seasons',
+        });
+      }
     } catch {
       // ignore
     }
