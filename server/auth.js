@@ -4,7 +4,7 @@ import { safeEqual } from './security.js';
 
 export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'rayagadatelentedawards@gmail.com').trim().toLowerCase();
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Rayagada@2024';
-export const DEMO_MODE = process.env.DEMO_MODE !== 'false';
+export const DEMO_MODE = process.env.DEMO_MODE === 'true';
 
 // Admin datetime-local inputs have no offset; interpret them in India Standard Time (+05:30)
 export function parseIstTimestamp(str) {

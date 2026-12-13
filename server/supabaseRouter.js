@@ -143,9 +143,7 @@ export function createSupabaseRouter(store, upload) {
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.json({
       ...result.data,
-      message: result.data.demo_otp
-        ? `Verification OTP generated for ${result.data.phone} (OTP: ${result.data.demo_otp})`
-        : `Verification OTP sent to ${result.data.phone}.`,
+      message: `Verification OTP sent via SMS to ${result.data.phone}.`,
     });
   }));
 

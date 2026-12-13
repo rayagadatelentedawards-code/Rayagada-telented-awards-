@@ -23,7 +23,6 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
   const [editingProfile, setEditingProfile] = useState(false);
   const [editName, setEditName] = useState('');
   const [profileMsg, setProfileMsg] = useState('');
-  const [demoOtpHint, setDemoOtpHint] = useState('');
   const [authStatus, setAuthStatus] = useState(null);
 
   useEffect(() => {
@@ -48,7 +47,6 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
         method: 'POST',
         body: { full_name: form.full_name, phone: form.phone },
       });
-      setDemoOtpHint(data.demo_otp || '');
       setNotice(data.message || `SMS OTP sent to ${data.phone}.`);
       setStep('otp');
     } catch (err) {
@@ -163,15 +161,6 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
                 New voters register automatically on first OTP verification. Returning voters can sign back in with the same mobile number.
               </p>
 
-              {demoOtpHint && (
-                <div className="alert alert-info" style={{ marginBottom: 14 }}>
-                  <ShieldCheck size={16} />
-                  <span>
-                    Supabase Verification OTP: <strong style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{demoOtpHint}</strong>
-                  </span>
-                </div>
-              )}
-
               {step === 'input' ? (
                 <form onSubmit={handleRequestOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div className="form-field">
@@ -198,7 +187,7 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
                   </div>
                   <button type="submit" className="btn btn-gold" disabled={busy}>
                     <Phone size={16} />
-                    {busy ? 'Generating OTP...' : 'Get Verification OTP'}
+                    {busy ? 'Sending SMS OTP...' : 'Send SMS OTP'}
                   </button>
                 </form>
               ) : (
@@ -213,7 +202,7 @@ export default function VoterLoginPage({ meta, voter, voterHistory, onRefreshVot
                       value={form.otp}
                       onChange={(e) => setForm({ ...form, otp: e.target.value })}
                     />
-                    <span className="help-text">Generated for {form.phone} in Supabase</span>
+                    <span className="help-text">Enter the 6-digit OTP sent via SMS to {form.phone}</span>
                   </div>
                   <div style={{ display: 'flex', gap: 10 }}>
                     <button type="submit" className="btn btn-gold" style={{ flex: 1 }} disabled={busy}>

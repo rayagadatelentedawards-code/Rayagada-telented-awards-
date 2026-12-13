@@ -33,7 +33,6 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
   const [pendingNominee, setPendingNominee] = useState(null);
   const [phoneStep, setPhoneStep] = useState('input'); // 'input' | 'otp'
   const [voterForm, setVoterForm] = useState({ full_name: '', phone: '', otp: '' });
-  const [demoOtpHint, setDemoOtpHint] = useState('');
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [votingId, setVotingId] = useState(null);
@@ -141,7 +140,6 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
         method: 'POST',
         body: { full_name: voterForm.full_name, phone: voterForm.phone },
       });
-      setDemoOtpHint(data.demo_otp || '');
       setPhoneStep('otp');
     } catch (err) {
       setAuthError(err.message);
@@ -552,15 +550,6 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
                 </div>
               )}
 
-              {demoOtpHint && (
-                <div className="alert alert-info">
-                  <ShieldCheck size={16} />
-                  <span>
-                    Demo Mode SMS OTP: <strong style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{demoOtpHint}</strong>
-                  </span>
-                </div>
-              )}
-
               {phoneStep === 'input' ? (
                 <form onSubmit={handleRequestOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div className="form-field">
@@ -585,7 +574,7 @@ export default function VotePage({ meta, voter, voterHistory, onRefreshVoter, on
                     />
                   </div>
                   <button type="submit" className="btn btn-gold" disabled={authBusy}>
-                    {authBusy ? 'Generating OTP...' : 'Get Verification OTP'}
+                    {authBusy ? 'Sending SMS OTP...' : 'Send SMS OTP'}
                   </button>
                 </form>
               ) : (

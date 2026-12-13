@@ -666,20 +666,19 @@ app.post('/api/voter/request-otp', sqliteVoterLimiter, async (req, res) => {
   const { code, expiresAt } = createOtp(normalized, 'voter_phone');
   console.log(`[VOTER OTP] Phone: ${normalized} | Code: ${code}`);
   const smsRes = await notifier.notifyVoterOtp(normalized, code);
-  const smsSent = smsRes?.status === 'sent';
+  if (smsRes?.status !== 'sent') {
+    return res.status(503).json({
+      error: 'Unable to deliver SMS OTP right now. Please ensure mobile SMS service is active and try again shortly.',
+    });
+  }
 
   res.json({
     ok: true,
     phone: normalized,
     is_existing_voter: Boolean(existing),
     expires_at: expiresAt,
-    sms_dispatched: smsSent,
-    demo_otp: !smsSent && DEMO_MODE ? code : undefined,
-    message: smsSent
-      ? `Verification OTP sent via SMS to ${normalized}.`
-      : DEMO_MODE
-        ? `Verification OTP sent to ${normalized} (Demo Mode OTP: ${code})`
-        : `Verification OTP sent via SMS to ${normalized}.`,
+    sms_dispatched: true,
+    message: `Verification OTP sent via SMS to ${normalized}.`,
   });
 });
 
