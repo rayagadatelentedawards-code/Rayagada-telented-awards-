@@ -949,7 +949,11 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     const s = state.seasons.find((x) => x.id === Number(m[1]));
     if (!s) fail('Season not found.');
     if (data.is_current) state.seasons.forEach((x) => (x.is_current = 0));
-    Object.assign(s, data, { registration_fee: Number(data.registration_fee), is_current: data.is_current ? 1 : 0 });
+    Object.assign(s, data, {
+      registration_fee: Number(data.registration_fee),
+      is_current: data.is_current ? 1 : 0,
+      results_published: (data.status ?? s.status) === 'completed' ? s.results_published : 0,
+    });
     saveState(state);
     return { season: enrichSeason(s), message: 'Season updated successfully.' };
   }

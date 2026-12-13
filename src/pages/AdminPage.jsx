@@ -55,6 +55,7 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
 
   // Season editor / creator
   const [editingSeasonId, setEditingSeasonId] = useState(null);
+  const [confirmFinalizeId, setConfirmFinalizeId] = useState(null);
   const [seasonForm, setSeasonForm] = useState({
     season_number: '',
     title: '',
@@ -256,7 +257,12 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
   };
 
   const handleFinalizeWinners = async (seasonId) => {
+    if (confirmFinalizeId !== seasonId) {
+      setConfirmFinalizeId(seasonId);
+      return;
+    }
     setNotice(null);
+    setConfirmFinalizeId(null);
     try {
       setSaving(true);
       const res = await apiRequest(`/api/admin/seasons/${seasonId}/finalize-winners`, {
@@ -264,6 +270,39 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
         auth: 'admin',
       });
       setNotice({ type: 'success', text: res.message });
+      await Promise.all([loadAdminData(), onRefreshMeta()]);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReactivateSeason = async (s) => {
+    setNotice(null);
+    setConfirmFinalizeId(null);
+    try {
+      setSaving(true);
+      const res = await apiRequest(`/api/admin/seasons/${s.id}`, {
+        method: 'PUT',
+        auth: 'admin',
+        body: {
+          title: s.title,
+          subtitle: s.subtitle,
+          status: 'active',
+          event_date: s.event_date,
+          venue: s.venue,
+          description: s.description || '',
+          registration_fee: s.registration_fee,
+          reg_start: s.reg_start,
+          reg_end: s.reg_end,
+          vote_start: s.vote_start,
+          vote_end: s.vote_end,
+          is_current: true,
+        },
+      });
+      selectSeasonToEdit(res.season);
+      setNotice({ type: 'success', text: `Season ${s.season_number} is now ACTIVE & open.` });
       await Promise.all([loadAdminData(), onRefreshMeta()]);
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
@@ -619,7 +658,7 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                       <strong>Season {s.season_number}: {s.title}</strong>
                       <div style={{ display: 'flex', gap: 6 }}>
                         {s.is_current ? <span className="badge badge-gold">Current</span> : null}
-                        <span className={`badge ${s.status === 'completed' ? 'badge-green' : 'badge-crimson'}`}>
+                        <span className={`badge ${s.status === 'active' ? 'badge-green' : s.status === 'upcoming' ? 'badge-gold' : 'badge-muted'}`}>
                           {s.status}
                         </span>
                       </div>
@@ -631,7 +670,32 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                       <button className="btn btn-outline btn-sm" onClick={() => selectSeasonToEdit(s)}>
                         Edit Details &amp; Windows
                       </button>
-                      {s.status !== 'completed' && (
+                      {s.status === 'completed' ? (
+                        <button
+                          className="btn btn-gold btn-sm"
+                          disabled={saving}
+                          onClick={() => handleReactivateSeason(s)}
+                        >
+                          Set Active &amp; Open
+                        </button>
+                      ) : confirmFinalizeId === s.id ? (
+                        <>
+                          <button
+                            className="btn btn-crimson btn-sm"
+                            disabled={saving}
+                            onClick={() => handleFinalizeWinners(s.id)}
+                          >
+                            <Trophy size={13} /> Confirm Close &amp; Publish Winners
+                          </button>
+                          <button
+                            className="btn btn-outline btn-sm"
+                            disabled={saving}
+                            onClick={() => setConfirmFinalizeId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
                         <button
                           className="btn btn-crimson btn-sm"
                           disabled={saving}

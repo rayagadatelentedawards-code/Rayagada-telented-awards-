@@ -1298,7 +1298,8 @@ app.put('/api/admin/seasons/:id', requireAdmin, (req, res) => {
     `UPDATE seasons
      SET title = ?, subtitle = ?, status = ?, event_date = ?, venue = ?, description = ?,
          registration_fee = ?, reg_start = ?, reg_end = ?, vote_start = ?, vote_end = ?,
-         is_current = ?
+         is_current = ?,
+         results_published = CASE WHEN ? = 'completed' THEN results_published ELSE 0 END
      WHERE id = ?`
   ).run(
     title.trim(),
@@ -1313,6 +1314,7 @@ app.put('/api/admin/seasons/:id', requireAdmin, (req, res) => {
     vote_start,
     vote_end,
     is_current ? 1 : 0,
+    status,
     id
   );
 

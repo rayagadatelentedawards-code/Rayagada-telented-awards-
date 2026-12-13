@@ -1508,12 +1508,13 @@ export function createSupabaseStore() {
       if (isCurrent) {
         await sb.from('seasons').update({ is_current: 0 }).neq('id', id);
       }
+      const nextStatus = body.status ?? existing.status;
       const { data: updated, error } = await sb
         .from('seasons')
         .update({
           title: (body.title ?? existing.title).trim(),
           subtitle: (body.subtitle ?? existing.subtitle).trim(),
-          status: body.status ?? existing.status,
+          status: nextStatus,
           event_date: body.event_date ?? existing.event_date,
           venue: (body.venue ?? existing.venue).trim(),
           description: (body.description ?? existing.description).trim(),
@@ -1523,6 +1524,7 @@ export function createSupabaseStore() {
           vote_start: body.vote_start ?? existing.vote_start,
           vote_end: body.vote_end ?? existing.vote_end,
           is_current: isCurrent ? 1 : 0,
+          results_published: nextStatus === 'completed' ? existing.results_published : 0,
         })
         .eq('id', id)
         .select()
