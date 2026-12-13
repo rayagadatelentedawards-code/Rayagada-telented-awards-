@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/admin/
+
+Sitemap: https://rayagada-talented-awards.onrender.com/sitemap.xml

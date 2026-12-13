@@ -118,6 +118,8 @@ export default function HomePage({
                 src={currentSlide.src}
                 alt={currentSlide.caption}
                 className="android-hero-bg"
+                fetchPriority="high"
+                decoding="async"
               />
               <div className="android-hero-scrim" />
 
@@ -453,7 +455,7 @@ export default function HomePage({
                     <span className="season-year-watermark">{String(s.event_date || '').slice(0, 4) || `S${s.season_number}`}</span>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                       <span className="badge badge-gold">Season {s.season_number}</span>
-                      <span className={`badge ${s.status === 'completed' ? 'badge-green' : 'badge-crimson'}`}>
+                      <span className={`badge ${s.status === 'active' ? 'badge-green' : s.status === 'upcoming' ? 'badge-gold' : 'badge-muted'}`}>
                         {s.status}
                       </span>
                     </div>
@@ -474,14 +476,15 @@ export default function HomePage({
               <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 12 }}>
                 <img
                   src={founder.photo || '/assets/founder.jpg'}
-                  alt={founder.name}
+                  alt={founder.name || 'Founder & Patron, Maa Majhighariani Entertainment Trust'}
                   loading="lazy"
+                  decoding="async"
                   style={{ width: 68, height: 68, objectFit: 'cover', borderRadius: 14, border: '2px solid var(--gold)' }}
                 />
                 <div>
                   <span className="badge badge-gold" style={{ fontSize: '0.62rem', marginBottom: 4 }}>Founder &amp; Trustee</span>
-                  <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>{founder.name}</div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--gold-bright)' }}>{founder.role_note}</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>{founder.name || 'Maa Majhighariani Trust'}</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--gold-bright)' }}>{founder.role_note || 'Patron & Organizer'}</div>
                 </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
@@ -506,7 +509,7 @@ export default function HomePage({
         <div className="container">
           <div className="win-hero-stage">
             <div className="win-hero-media">
-              <img src={currentSlide.src} alt={currentSlide.caption} />
+              <img src={currentSlide.src} alt={currentSlide.caption} fetchPriority="high" decoding="async" />
             </div>
             <div className="win-hero-scrim" aria-hidden="true" />
             <div className="win-stage-arc" aria-hidden="true" />
@@ -956,7 +959,7 @@ export default function HomePage({
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                       <span className="badge badge-gold">Season {s.season_number}</span>
-                      <span className={`badge ${s.status === 'completed' ? 'badge-green' : 'badge-crimson'}`}>
+                      <span className={`badge ${s.status === 'active' ? 'badge-green' : s.status === 'upcoming' ? 'badge-gold' : 'badge-muted'}`}>
                         {s.status}
                       </span>
                     </div>
@@ -979,15 +982,16 @@ export default function HomePage({
           <div className="card win-founder-split">
             <img
               src={founder.photo || '/assets/founder.jpg'}
-              alt={founder.name}
+              alt={founder.name || 'Founder & Patron, Maa Majhighariani Entertainment Trust'}
               loading="lazy"
+              decoding="async"
               style={{ width: '100%', height: 250, objectFit: 'cover', borderRadius: 16, border: '2px solid var(--gold)' }}
             />
             <div>
               <div className="editorial-kicker">05 · Trust Leadership</div>
-              <h2 style={{ margin: '0 0 6px' }}>{founder.name}</h2>
+              <h2 style={{ margin: '0 0 6px' }}>{founder.name || 'Maa Majhighariani Trust'}</h2>
               <p style={{ margin: '0 0 12px', color: 'var(--gold-bright)', fontWeight: 600 }}>
-                {founder.title} · {founder.role_note}
+                {(founder.title || 'Founder & Cultural Trust')} · {(founder.role_note || 'Rayagada, Odisha')}
               </p>
               <p style={{ margin: '0 0 16px', color: 'var(--text-muted)' }}>
                 Maa Majhighariani Entertainment Trust empowers Odia cinema, music, folk artists, content creators, and young prodigies through a transparent annual awards platform in Rayagada, Odisha.

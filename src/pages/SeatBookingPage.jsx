@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Armchair,
   CheckCircle2,
@@ -20,8 +20,9 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { apiRequest, formatDateOnly, formatDateTime } from '../api.js';
-import AuditoriumBooking3D from '../components/AuditoriumBooking3D.jsx';
 import AuditoriumBooking2D from '../components/AuditoriumBooking2D.jsx';
+
+const AuditoriumBooking3D = lazy(() => import('../components/AuditoriumBooking3D.jsx'));
 
 const PENDING_SEAT_KEY = 'rta_pending_seat_booking';
 const HOLDER_ID_KEY = 'rta_seat_holder_id';
@@ -584,15 +585,17 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
                 </div>
 
                 {viewMode === '3d' ? (
-                  <AuditoriumBooking3D
-                    seats={seatData?.seats || EMPTY_LIST}
-                    sections={seatData?.sections || EMPTY_LIST}
-                    selectedCodes={selectedCodes}
-                    stageConfig={seatData?.stage_config || meta?.stage_config}
-                    onToggleSeat={handleSeatTap}
-                    uiMode={uiMode}
-                    holdExpiresAt={holdExpiresAt}
-                  />
+                  <Suspense fallback={<div className="card">Loading 3D Biju Patnaik Auditorium...</div>}>
+                    <AuditoriumBooking3D
+                      seats={seatData?.seats || EMPTY_LIST}
+                      sections={seatData?.sections || EMPTY_LIST}
+                      selectedCodes={selectedCodes}
+                      stageConfig={seatData?.stage_config || meta?.stage_config}
+                      onToggleSeat={handleSeatTap}
+                      uiMode={uiMode}
+                      holdExpiresAt={holdExpiresAt}
+                    />
+                  </Suspense>
                 ) : (
                   <AuditoriumBooking2D
                     seats={seatData?.seats || EMPTY_LIST}

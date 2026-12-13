@@ -16,6 +16,10 @@ export default function AmbientBackdrop() {
     try {
       if (typeof window === 'undefined') return false;
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return false;
+      const isStandaloneApp =
+        window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        window.navigator?.standalone === true;
+      if (!isStandaloneApp) return false;
       if (sessionStorage.getItem('rta_intro_seen') === '1') return false;
       return true;
     } catch {
@@ -37,7 +41,6 @@ export default function AmbientBackdrop() {
   return (
     <>
       <div className="site-bg-backdrop" aria-hidden="true">
-        <div className="site-bg-photo" />
         <div className="site-bg-overlay" />
       </div>
 

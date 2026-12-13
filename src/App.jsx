@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { apiRequest, setAdminToken } from './api.js';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { apiRequest, getAdminToken, getVoterToken, setAdminToken } from './api.js';
 import { useDeviceInterface, useScrollReveal } from './lib/useDeviceInterface.js';
 import { useGlobal3dTilt } from './lib/useTilt3d.js';
 import AmbientBackdrop from './components/AmbientBackdrop.jsx';
@@ -8,14 +8,15 @@ import AndroidBottomNav from './components/AndroidBottomNav.jsx';
 import LiveNotificationToast from './components/LiveNotificationToast.jsx';
 import Footer from './components/Footer.jsx';
 import HomePage from './pages/HomePage.jsx';
-import SeasonsPage from './pages/SeasonsPage.jsx';
-import RegisterPage from './pages/RegisterPage.jsx';
-import VotePage from './pages/VotePage.jsx';
-import VoterLoginPage from './pages/VoterLoginPage.jsx';
-import GalleryPage from './pages/GalleryPage.jsx';
-import AboutContactPage from './pages/AboutContactPage.jsx';
-import AdminPage from './pages/AdminPage.jsx';
-import SeatBookingPage from './pages/SeatBookingPage.jsx';
+
+const SeasonsPage = lazy(() => import('./pages/SeasonsPage.jsx'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage.jsx'));
+const VotePage = lazy(() => import('./pages/VotePage.jsx'));
+const VoterLoginPage = lazy(() => import('./pages/VoterLoginPage.jsx'));
+const GalleryPage = lazy(() => import('./pages/GalleryPage.jsx'));
+const AboutContactPage = lazy(() => import('./pages/AboutContactPage.jsx'));
+const AdminPage = lazy(() => import('./pages/AdminPage.jsx'));
+const SeatBookingPage = lazy(() => import('./pages/SeatBookingPage.jsx'));
 
 const VALID_PAGES = new Set([
   'home',
@@ -65,12 +66,21 @@ export default function App() {
   }, []);
 
   const refreshVoter = useCallback(async () => {
+    if (!getVoterToken()) {
+      setVoter(null);
+      setVoterHistory([]);
+      return;
+    }
     const data = await apiRequest('/api/voter/me', { auth: 'voter' });
     setVoter(data.voter || null);
     setVoterHistory(data.history || []);
   }, []);
 
   const refreshAdmin = useCallback(async () => {
+    if (!getAdminToken()) {
+      setAdmin(null);
+      return;
+    }
     const data = await apiRequest('/api/admin/me', { auth: 'admin' });
     setAdmin(data.admin || null);
   }, []);
@@ -131,6 +141,12 @@ export default function App() {
     };
   }, [refreshMeta]);
 
+  const pageFallback = (
+    <div className="container" style={{ padding: '60px 18px', textAlign: 'center', color: 'var(--text-muted)' }}>
+      Loading Rayagada Talented Awards...
+    </div>
+  );
+
   return (
     <>
       <AmbientBackdrop />
@@ -145,74 +161,75 @@ export default function App() {
           announcements={meta?.announcements || []}
         />
 
-      <main style={{ flex: 1 }}>
-        {loading && !meta ? (
-          <div className="container" style={{ padding: '60px 18px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            Loading Rayagada Talented Awards...
-          </div>
-        ) : (
-          <div key={page} className="page-slice-enter">
-            {page === 'home' && (
+        <main style={{ flex: 1 }}>
+          {page === 'home' ? (
+            <div key="home" className="page-slice-enter">
               <HomePage
                 meta={meta}
                 uiMode={uiMode}
                 onNavigate={navigate}
                 onRefreshMeta={refreshMeta}
               />
-            )}
-            {page === 'seasons' && <SeasonsPage meta={meta} onNavigate={navigate} />}
-            {page === 'register' && (
-              <RegisterPage meta={meta} onRefreshMeta={refreshMeta} onNavigate={navigate} />
-            )}
-            {page === 'seats' && <SeatBookingPage meta={meta} uiMode={uiMode} />}
-            {page === 'vote' && (
-              <VotePage
-                meta={meta}
-                voter={voter}
-                voterHistory={voterHistory}
-                onRefreshVoter={refreshVoter}
-                onRefreshMeta={refreshMeta}
-                onNavigate={navigate}
-              />
-            )}
-            {page === 'voter-login' && (
-              <VoterLoginPage
-                meta={meta}
-                voter={voter}
-                voterHistory={voterHistory}
-                onRefreshVoter={refreshVoter}
-                onNavigate={navigate}
-              />
-            )}
-            {page === 'gallery' && <GalleryPage meta={meta} uiMode={uiMode} />}
-            {page === 'about' && <AboutContactPage meta={meta} />}
-            {page === 'admin' && (
-              <AdminPage
-                meta={meta}
-                admin={admin}
-                uiMode={uiMode}
-                onRefreshAdmin={refreshAdmin}
-                onRefreshMeta={refreshMeta}
-              />
-            )}
-          </div>
-        )}
-      </main>
+            </div>
+          ) : loading && !meta ? (
+            pageFallback
+          ) : (
+            <Suspense fallback={pageFallback}>
+              <div key={page} className="page-slice-enter">
+                {page === 'seasons' && <SeasonsPage meta={meta} onNavigate={navigate} />}
+                {page === 'register' && (
+                  <RegisterPage meta={meta} onRefreshMeta={refreshMeta} onNavigate={navigate} />
+                )}
+                {page === 'seats' && <SeatBookingPage meta={meta} uiMode={uiMode} />}
+                {page === 'vote' && (
+                  <VotePage
+                    meta={meta}
+                    voter={voter}
+                    voterHistory={voterHistory}
+                    onRefreshVoter={refreshVoter}
+                    onRefreshMeta={refreshMeta}
+                    onNavigate={navigate}
+                  />
+                )}
+                {page === 'voter-login' && (
+                  <VoterLoginPage
+                    meta={meta}
+                    voter={voter}
+                    voterHistory={voterHistory}
+                    onRefreshVoter={refreshVoter}
+                    onNavigate={navigate}
+                  />
+                )}
+                {page === 'gallery' && <GalleryPage meta={meta} uiMode={uiMode} />}
+                {page === 'about' && <AboutContactPage meta={meta} />}
+                {page === 'admin' && (
+                  <AdminPage
+                    meta={meta}
+                    admin={admin}
+                    uiMode={uiMode}
+                    onRefreshAdmin={refreshAdmin}
+                    onRefreshMeta={refreshMeta}
+                  />
+                )}
+              </div>
+            </Suspense>
+          )}
+        </main>
 
-      <Footer onNavigate={navigate} meta={meta} />
-      <LiveNotificationToast
-        announcements={meta?.announcements || []}
-        uiMode={uiMode}
-        onOpenEvents={() => navigate('seasons')}
-      />
-      {uiMode === 'android' && (
-        <AndroidBottomNav
-          currentPage={page}
-          onNavigate={navigate}
-          voter={voter}
-          admin={admin}
+        <Footer onNavigate={navigate} meta={meta} />
+        <LiveNotificationToast
+          announcements={meta?.announcements || []}
+          uiMode={uiMode}
+          onOpenEvents={() => navigate('seasons')}
         />
-      )}
+        {uiMode === 'android' && (
+          <AndroidBottomNav
+            currentPage={page}
+            onNavigate={navigate}
+            voter={voter}
+            admin={admin}
+          />
+        )}
       </div>
     </>
   );

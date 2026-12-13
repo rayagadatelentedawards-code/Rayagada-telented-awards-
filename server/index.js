@@ -89,7 +89,7 @@ app.use(
     },
   })
 );
-app.use('/assets', express.static(path.join(ROOT_DIR, 'public', 'assets')));
+app.use('/assets', express.static(path.join(ROOT_DIR, 'public', 'assets'), { maxAge: '7d' }));
 
 app.get('/download-apk', (_req, res) => {
   const apkPath = path.join(ROOT_DIR, 'public', 'downloads', 'RayagadaTalentedAwards-v2.0.apk');
@@ -1948,14 +1948,30 @@ if (fs.existsSync(DIST_DIR)) {
   app.use(
     express.static(DIST_DIR, {
       setHeaders(res, filePath) {
-        if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+        const base = path.basename(filePath);
+        if (base === 'index.html' || base === 'sw.js' || base === 'manifest.webmanifest') {
           res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else if (base === 'robots.txt' || base === 'sitemap.xml' || base === 'llms.txt') {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+        } else if (/-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(base)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (/\.(jpg|jpeg|png|webp|svg|ico|woff2?)$/i.test(base)) {
+          res.setHeader('Cache-Control', 'public, max-age=604800');
         }
       },
     })
   );
   app.get('/{*splat}', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/assets') || req.path === '/download-apk') {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/uploads') ||
+      req.path.startsWith('/assets') ||
+      req.path === '/download-apk' ||
+      req.path === '/robots.txt' ||
+      req.path === '/sitemap.xml' ||
+      req.path === '/llms.txt' ||
+      req.path === '/manifest.webmanifest'
+    ) {
       return next();
     }
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

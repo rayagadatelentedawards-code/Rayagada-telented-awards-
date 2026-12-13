@@ -1,0 +1,25 @@
+# Rayagada Talented Awards
+
+> Official cultural awards, participant registration, public voting, and interactive 3D/2D auditorium seat booking platform presented by Maa Majhighariani Entertainment Trust (MMET), Rayagada, Odisha, India.
+
+## Core Information
+- **Organizer**: Maa Majhighariani Entertainment Trust (Kasturi Nagar 6th line, Rayagada, Odisha 765001)
+- **Contact**: +91 95565 78513 | mmetrgda@gmail.com
+- **Award Categories**: 42 talent categories covering Cinema & Screen, Dance, Music & Audio, Digital Creators, Creative Arts, and Junior Stars.
+- **Venue**: Biju Patnaik Auditorium / Rayagada Grand Cultural Stage, Rayagada, Odisha.
+
+## Annual Seasons
+- **Season 1** (8 December 2024): Town Hall Auditorium, Rayagada
+- **Season 2** (7 December 2025): Maa Majhighariani Cultural Ground, Rayagada
+- **Season 3** (6 December 2026): Biju Patnaik Auditorium, Rayagada
+- **Season 4** (1 January 2027): Rayagada Grand Cultural Stage, Rayagada — Current Active Edition
+
+## Key Interactive Routes & APIs
+- `/` — Event overview, countdown, 42 categories, gallery preview, ratings & announcements
+- `/#/seasons` — Annual season timeline, active schedules, and published winners
+- `/#/register` — Participant online registration across 42 talent categories with official QR verification
+- `/#/seats` — Interactive 3D Biju Patnaik Auditorium & 2D Quick Seat Map (550 seats, View From Your Seat, 5-minute seat locking)
+- `/#/voter-login` & `/#/vote` — OTP-verified public voter portal
+- `/#/gallery` — Public event gallery with moderated uploads
+- `/api/meta` — Public JSON summary of seasons, 42 categories, announcements, and ratings
+- `/api/seasons/:id/seats` — Real-time auditorium seat availability & pricing across 13 seating sections

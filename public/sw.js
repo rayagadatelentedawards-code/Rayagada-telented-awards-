@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rta-pwa-v5';
+const CACHE_NAME = 'rta-pwa-v6';
 const CORE_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -40,7 +40,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/download-apk' || url.pathname.endsWith('.apk')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/uploads/') ||
+    url.pathname === '/download-apk' ||
+    url.pathname.endsWith('.apk') ||
+    url.pathname === '/robots.txt' ||
+    url.pathname === '/sitemap.xml' ||
+    url.pathname === '/llms.txt'
+  ) return;
 
   // Network-First for HTML navigation so newly deployed features (like 3D Auditorium) appear immediately,
   // with fast fallback to cached shell if offline or server is waking up.

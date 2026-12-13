@@ -44,21 +44,22 @@ export default function Footer({ onNavigate, meta }) {
                 ['about', 'About Trust & Founder'],
                 ['admin', 'Administrator Login Portal'],
               ].map(([id, label]) => (
-                <button
+                <a
                   key={id}
-                  onClick={() => onNavigate(id)}
+                  href={`#/${id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(id);
+                  }}
                   style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    textAlign: 'left',
                     color: 'var(--text-muted)',
-                    cursor: 'pointer',
+                    textDecoration: 'none',
                     fontSize: '0.88rem',
+                    display: 'inline-block',
                   }}
                 >
                   • {label}
-                </button>
+                </a>
               ))}
             </div>
           </div>
