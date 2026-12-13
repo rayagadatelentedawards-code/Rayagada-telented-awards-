@@ -164,7 +164,7 @@ export default function App() {
             {page === 'register' && (
               <RegisterPage meta={meta} onRefreshMeta={refreshMeta} onNavigate={navigate} />
             )}
-            {page === 'seats' && <SeatBookingPage meta={meta} />}
+            {page === 'seats' && <SeatBookingPage meta={meta} uiMode={uiMode} />}
             {page === 'vote' && (
               <VotePage
                 meta={meta}

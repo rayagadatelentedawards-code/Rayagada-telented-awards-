@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, formatDateTime, setAdminToken } from '../api.js';
 import AdminNotificationsTab from '../components/AdminNotificationsTab.jsx';
+import AdminAuditoriumStageTab from '../components/AdminAuditoriumStageTab.jsx';
 
 function buildQuickContactUrl(type, phone, message) {
   const digits = String(phone || '').replace(/[^\d]/g, '');
@@ -1321,9 +1322,18 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
           </div>
         )}
 
-        {/* TAB 5: AUDITORIUM SEATS */}
+        {/* TAB 5: AUDITORIUM SEATS & 3D STAGE */}
         {tab === 'seats' && overview && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <AdminAuditoriumStageTab
+              stageConfig={adminSeats?.stage_config || meta?.stage_config}
+              onSaved={() => {
+                loadAdminSeats(seatSeasonId);
+                onRefreshMeta?.();
+              }}
+              onNotice={setNotice}
+            />
+
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 14 }}>
                 <div>
@@ -1394,7 +1404,10 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                     <tbody>
                       {adminSeats.sections.map((sec) => {
                         const secSeats = adminSeats.seats.filter((x) => x.section_code === sec.code);
-                        const avail = secSeats.filter((x) => x.status === 'available').length;
+                        const avail = secSeats.filter(
+                          (x) => (x.effective_status || x.status) === 'available' || x.effective_status === 'held_by_me'
+                        ).length;
+                        const unavailCount = secSeats.filter((x) => x.effective_status === 'unavailable').length;
                         return (
                           <tr key={sec.code}>
                             <td>
@@ -1402,8 +1415,8 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>{sec.code}</div>
                             </td>
                             <td>
-                              <span className={`badge ${avail > 0 ? 'badge-green' : 'badge-crimson'}`}>
-                                {avail} / {secSeats.length} Available
+                              <span className={`badge ${avail > 0 ? 'badge-green' : unavailCount === secSeats.length ? 'badge-muted' : 'badge-crimson'}`}>
+                                {avail} / {secSeats.length} Available{unavailCount > 0 ? ` (${unavailCount} Grey)` : ''}
                               </span>
                             </td>
                             <td>
@@ -1472,6 +1485,21 @@ export default function AdminPage({ meta, admin, onRefreshAdmin, onRefreshMeta, 
                                   }}
                                 >
                                   Mark Booked
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  style={{ borderColor: '#64748b', color: '#cbd5e1' }}
+                                  onClick={async () => {
+                                    await apiRequest('/api/admin/seats/toggle', {
+                                      method: 'PATCH',
+                                      auth: 'admin',
+                                      body: { season_id: seatSeasonId, section_code: sec.code, status: 'unavailable' },
+                                    });
+                                    await loadAdminSeats(seatSeasonId);
+                                  }}
+                                >
+                                  Mark Unavailable (Grey)
                                 </button>
                               </div>
                             </td>

@@ -678,11 +678,31 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     const secMap = new Map(sections.map((s) => [s.code, s]));
     const seats = state.seats_by_season[sid].map((s) => ({
       ...s,
+      effective_status: s.status,
       section_label: secMap.get(s.section_code)?.label || s.section_label,
       price: secMap.get(s.section_code)?.price ?? s.price,
     }));
     const available = seats.filter((s) => s.status === 'available').length;
-    return { season: enrichSeason(state.seasons.find((s) => s.id === sid)), sections, seats, summary: { total: seats.length, available, booked: seats.length - available } };
+    return {
+      season: enrichSeason(state.seasons.find((s) => s.id === sid)),
+      sections,
+      seats,
+      stage_config: state.stage_config || {
+        event_preset: 'awards',
+        event_title: 'RAYAGADA TALENTED AWARDS — SEASON 4',
+        event_subtitle: 'Maa Majhighariani Entertainment Trust · Biju Patnaik Auditorium, Rayagada',
+        event_date_label: '1 January 2027',
+        led_poster_url: '',
+        decoration_theme: 'royal_gold',
+        lighting_mood: 'awards_night',
+      },
+      summary: { total: seats.length, available, booked: seats.length - available, reserved: 0, unavailable: 0 },
+    };
+  }
+
+  m = pathname.match(/^\/api\/seasons\/(\d+)\/seats\/lock$/);
+  if (m && method === 'POST') {
+    return { ok: true, held_codes: data?.seat_codes || [], expires_at: new Date(Date.now() + 300000).toISOString() };
   }
 
   m = pathname.match(/^\/api\/seasons\/(\d+)\/seats\/book$/);
@@ -1035,11 +1055,24 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
     return { ok: true, message: 'Auditorium seat pricing updated.' };
   }
 
+  if (pathname === '/api/admin/auditorium-stage' && method === 'POST') {
+    state.stage_config = {
+      ...(state.stage_config || {}),
+      ...(data || {}),
+      led_poster_url: data?.stage_poster || data?.led_poster_url || state.stage_config?.led_poster_url || '',
+    };
+    saveState(state);
+    return { stage_config: state.stage_config, message: '3D Auditorium stage event updated!' };
+  }
+
   if (pathname === '/api/admin/seats/toggle' && method === 'PATCH') {
     const sid = Number(data.season_id);
     initSeasonSeats(state.seat_sections, state.seats_by_season, sid);
     state.seats_by_season[sid].forEach((s) => {
-      if (s.section_code === data.section_code) {
+      const match = Array.isArray(data.seat_codes) && data.seat_codes.length > 0
+        ? data.seat_codes.includes(s.seat_code)
+        : s.section_code === data.section_code;
+      if (match) {
         s.status = data.status;
         if (data.status === 'available') s.booking_id = null;
       }

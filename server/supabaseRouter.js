@@ -414,9 +414,21 @@ export function createSupabaseRouter(store, upload) {
 
   // Auditorium seats
   router.get('/api/seasons/:id/seats', asyncWrap(async (req, res) => {
-    const data = await store.getSeasonSeats(Number(req.params.id));
+    const data = await store.getSeasonSeats(Number(req.params.id), req.query.holder_id || '');
     if (!data) return res.status(404).json({ error: 'Season not found.' });
     res.json(data);
+  }));
+
+  router.post('/api/seasons/:id/seats/lock', publicWriteLimiter, asyncWrap(async (req, res) => {
+    const result = await store.lockSeasonSeats(Number(req.params.id), req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
+  }));
+
+  router.post('/api/admin/auditorium-stage', requireSbAdmin, upload.single('stage_poster'), asyncWrap(async (req, res) => {
+    const result = await store.updateStageConfig(req.body || {}, req.file);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.status).json(result.data);
   }));
 
   router.post('/api/seasons/:id/seats/book', publicWriteLimiter, asyncWrap(async (req, res) => {
@@ -452,8 +464,8 @@ export function createSupabaseRouter(store, upload) {
   }));
 
   router.patch('/api/admin/seats/toggle', requireSbAdmin, asyncWrap(async (req, res) => {
-    if (!['available', 'booked'].includes(req.body?.status)) {
-      return res.status(400).json({ error: 'Status must be available or booked.' });
+    if (!['available', 'booked', 'unavailable'].includes(req.body?.status)) {
+      return res.status(400).json({ error: 'Status must be available, booked, or unavailable.' });
     }
     res.json(await store.toggleSeats(req.body));
   }));

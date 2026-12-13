@@ -18,29 +18,26 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiRequest, formatDateOnly, formatDateTime } from '../api.js';
+import AuditoriumBooking3D from '../components/AuditoriumBooking3D.jsx';
 
 const PENDING_SEAT_KEY = 'rta_pending_seat_booking';
+const HOLDER_ID_KEY = 'rta_seat_holder_id';
 
-function groupSeatsBySectionAndRow(seats) {
-  const sections = {};
-  for (const s of seats) {
-    if (!sections[s.section_code]) {
-      sections[s.section_code] = {
-        code: s.section_code,
-        label: s.section_label,
-        price: s.price,
-        rows: {},
-      };
+function getSeatHolderId() {
+  try {
+    let id = localStorage.getItem(HOLDER_ID_KEY);
+    if (!id) {
+      id = `h-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem(HOLDER_ID_KEY, id);
     }
-    if (!sections[s.section_code].rows[s.row_label]) {
-      sections[s.section_code].rows[s.row_label] = [];
-    }
-    sections[s.section_code].rows[s.row_label].push(s);
+    return id;
+  } catch {
+    return `h-session-${Math.random().toString(36).slice(2, 8)}`;
   }
-  return sections;
 }
 
-export default function SeatBookingPage({ meta }) {
+export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
+  const holderId = useMemo(() => getSeatHolderId(), []);
   const seasons = (meta?.seasons || []).filter((s) => s.status !== 'completed');
   const activeSeason = seasons.find((s) => s.is_current) || seasons[0] || meta?.currentSeason || null;
   const isBookingOpen = Boolean(activeSeason && activeSeason.status !== 'completed' && activeSeason.is_registration_open);
@@ -60,6 +57,7 @@ export default function SeatBookingPage({ meta }) {
   const [seatData, setSeatData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedCodes, setSelectedCodes] = useState([]);
+  const [holdExpiresAt, setHoldExpiresAt] = useState(null);
   const [notice, setNotice] = useState(null);
 
   const [form, setForm] = useState({
@@ -78,21 +76,28 @@ export default function SeatBookingPage({ meta }) {
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupResults, setLookupResults] = useState(null);
 
-  const loadSeats = async () => {
+  const loadSeats = async (silent = false) => {
     if (!activeSeason || !isBookingOpen) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
-      const data = await apiRequest(`/api/seasons/${activeSeason.id}/seats`);
+      const data = await apiRequest(
+        `/api/seasons/${activeSeason.id}/seats?holder_id=${encodeURIComponent(holderId)}`
+      );
       setSeatData(data);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message });
+      if (!silent) setNotice({ type: 'error', text: err.message });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadSeats();
+    if (!activeSeason || !isBookingOpen) return undefined;
+    const syncTimer = setInterval(() => {
+      loadSeats(true);
+    }, 15000);
+    return () => clearInterval(syncTimer);
   }, [activeSeason?.id, isBookingOpen]);
 
   const checkPendingBooking = async (sid, code, silent = false) => {
@@ -146,11 +151,6 @@ export default function SeatBookingPage({ meta }) {
     return () => clearInterval(timer);
   }, [trackedBooking?.approval_state, trackedBooking?.booking_code, trackedBooking?.season_id, activeSeason?.id]);
 
-  const bySection = useMemo(
-    () => groupSeatsBySectionAndRow(seatData?.seats || []),
-    [seatData?.seats]
-  );
-
   const seatMap = useMemo(() => {
     const m = new Map();
     for (const s of seatData?.seats || []) {
@@ -169,33 +169,64 @@ export default function SeatBookingPage({ meta }) {
     [selectedSeats]
   );
 
+  const syncLockServer = async (nextCodes) => {
+    if (!activeSeason) return;
+    try {
+      const res = await apiRequest(`/api/seasons/${activeSeason.id}/seats/lock`, {
+        method: 'POST',
+        body: { seat_codes: nextCodes, holder_id: holderId },
+      });
+      setHoldExpiresAt(nextCodes.length > 0 ? res.expires_at : null);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+      await loadSeats(true);
+    }
+  };
+
   const handleSeatTap = (seat) => {
     setNotice(null);
-    if (seat.status !== 'available') {
+    const st = seat.effective_status || seat.status;
+    if (st === 'unavailable') {
       setNotice({
         type: 'error',
-        text: `Not Available: ${seat.section_label} · Row ${seat.row_label} Seat ${seat.seat_number} is already BOOKED. Please select a green Available seat.`,
+        text: `Unavailable: ${seat.section_label} · Row ${seat.row_label} Seat ${seat.seat_number} is currently blocked by the organizer.`,
+      });
+      return;
+    }
+    if (st === 'booked') {
+      setNotice({
+        type: 'error',
+        text: `Not Available: ${seat.section_label} · Row ${seat.row_label} Seat ${seat.seat_number} is already BOOKED.`,
+      });
+      return;
+    }
+    if (st === 'reserved') {
+      setNotice({
+        type: 'error',
+        text: `Temporarily Reserved: ${seat.section_label} · Row ${seat.row_label} Seat ${seat.seat_number} is held in another customer's checkout.`,
       });
       return;
     }
 
-    setSelectedCodes((prev) => {
-      if (prev.includes(seat.seat_code)) {
-        return prev.filter((c) => c !== seat.seat_code);
-      }
-      if (prev.length >= 10) {
+    let nextCodes = [];
+    if (selectedCodes.includes(seat.seat_code)) {
+      nextCodes = selectedCodes.filter((c) => c !== seat.seat_code);
+    } else {
+      if (selectedCodes.length >= 10) {
         setNotice({ type: 'error', text: 'Maximum 10 seats can be booked at once.' });
-        return prev;
+        return;
       }
-      return [...prev, seat.seat_code];
-    });
+      nextCodes = [...selectedCodes, seat.seat_code];
+    }
+    setSelectedCodes(nextCodes);
+    void syncLockServer(nextCodes);
   };
 
   const handleProceedToQr = (e) => {
     e.preventDefault();
     setNotice(null);
     if (!selectedSeats.length) {
-      return setNotice({ type: 'error', text: 'Please select at least one green Available seat on the map.' });
+      return setNotice({ type: 'error', text: 'Please select at least one green Available seat in the 3D auditorium.' });
     }
     if (!form.booker_name.trim() || !form.whatsapp.trim()) {
       return setNotice({ type: 'error', text: 'Full Name and WhatsApp Number are required.' });
@@ -215,6 +246,7 @@ export default function SeatBookingPage({ meta }) {
         method: 'POST',
         body: {
           seat_codes: selectedSeats.map((s) => s.seat_code),
+          holder_id: holderId,
           ...form,
         },
       });
@@ -225,6 +257,7 @@ export default function SeatBookingPage({ meta }) {
       );
       setNotice({ type: 'success', text: res.message });
       setSelectedCodes([]);
+      setHoldExpiresAt(null);
       setCheckoutStep('details');
       setForm({ booker_name: '', whatsapp: '', email: '', payment_method: 'UPI QR', payer_reference: '' });
       await loadSeats();
@@ -249,81 +282,21 @@ export default function SeatBookingPage({ meta }) {
     }
   };
 
-  const renderSectionBlock = (code, badgeText) => {
-    const sec = bySection[code];
-    if (!sec) return null;
-    const rows = Object.entries(sec.rows);
-    const availCount = rows.reduce(
-      (acc, [, list]) => acc + list.filter((x) => x.status === 'available').length,
-      0
-    );
-
-    return (
-      <div className="seat-zone" key={code}>
-        <div className="seat-zone-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ color: 'var(--gold-bright)', fontSize: '0.92rem' }}>{sec.label}</strong>
-            <span className="badge badge-gold" style={{ fontSize: '0.7rem' }}>
-              ₹{sec.price} / seat
-            </span>
-          </div>
-          <span className={`badge ${availCount > 0 ? 'badge-green' : 'badge-crimson'}`} style={{ fontSize: '0.7rem' }}>
-            {availCount > 0 ? `${availCount} Available` : badgeText || 'Booked'}
-          </span>
-        </div>
-
-        {rows.map(([rowLabel, list]) => {
-          const rowAvail = list.filter((s) => s.status === 'available').length;
-          return (
-            <div className="seat-row" key={rowLabel}>
-              <span className="seat-row-label">{rowLabel}</span>
-              <div className="seat-row-seats">
-                {list.map((seat) => {
-                  const isSelected = selectedCodes.includes(seat.seat_code);
-                  const stateClass = isSelected ? 'selected' : seat.status;
-                  return (
-                    <button
-                      key={seat.seat_code}
-                      type="button"
-                      className={`seat-btn ${stateClass}`}
-                      title={`${sec.label} · Row ${rowLabel} Seat ${seat.seat_number} (${
-                        seat.status === 'available' ? `Available · ₹${seat.price}` : 'Booked / Not Available'
-                      })`}
-                      onClick={() => handleSeatTap(seat)}
-                    >
-                      {seat.seat_number}
-                    </button>
-                  );
-                })}
-              </div>
-              <span
-                className={`badge ${rowAvail > 0 ? 'badge-green' : 'badge-crimson'}`}
-                style={{ fontSize: '0.64rem', padding: '2px 7px', marginLeft: 6 }}
-              >
-                {rowAvail > 0 ? `Avail (${rowAvail})` : 'Booked'}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
-
   return (
     <section className="section">
       <div className="container">
         <div className="section-header">
           <div>
             <span className="badge badge-gold" style={{ marginBottom: 8 }}>
-              <Armchair size={13} /> BookMyShow-Style Seat Selection · QR Payment &amp; Admin Approval
+              <Armchair size={13} /> 3D Biju Patnaik Auditorium · View From Your Seat &amp; Live Locking
             </span>
-            <h1 className="section-title">Auditorium Seat Booking</h1>
+            <h1 className="section-title">3D Auditorium Seat Booking</h1>
             <p className="section-sub">
-              Select green <strong>Available</strong> seats on the official auditorium map, pay via Admin&apos;s official QR code, and receive confirmed entry passes once the Administrator approves your payment.
+              Explore the 3D Biju Patnaik Auditorium, preview the stage perspective with <strong>View From Your Seat</strong>, tap green seats to lock &amp; reserve for 5 minutes, and complete official QR payment.
             </p>
           </div>
           <button className="btn btn-outline btn-sm" onClick={() => setShowPosterModal(true)}>
-            <ImageIcon size={15} /> View Original Layout Poster
+            <ImageIcon size={15} /> Reference Arrangement Poster
           </button>
         </div>
 
@@ -522,8 +495,10 @@ export default function SeatBookingPage({ meta }) {
                   <div className="stat-label">Available Seats (Open)</div>
                 </div>
                 <div className="stat-tile" style={{ borderColor: 'rgba(190, 18, 60, 0.4)' }}>
-                  <div className="stat-value" style={{ color: 'var(--danger-text)' }}>{seatData.summary.booked}</div>
-                  <div className="stat-label">Booked / Held</div>
+                  <div className="stat-value" style={{ color: 'var(--danger-text)' }}>
+                    {seatData.summary.booked + (seatData.summary.reserved || 0)}
+                  </div>
+                  <div className="stat-label">Booked / Temporarily Held</div>
                 </div>
                 <div className="stat-tile" style={{ borderColor: 'var(--border)' }}>
                   <div className="stat-value">{selectedSeats.length}</div>
@@ -532,57 +507,20 @@ export default function SeatBookingPage({ meta }) {
               </div>
             )}
 
-            {/* Legend */}
-            <div className="card-soft" style={{ marginBottom: 18, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, alignItems: 'center' }}>
-              <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.88rem' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <span className="seat-legend-box" style={{ background: 'rgba(16, 185, 129, 0.22)', border: '1px solid #10b981' }} />
-                  <strong style={{ color: 'var(--success-text)' }}>Available</strong> (Click to select)
-                </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <span className="seat-legend-box" style={{ background: 'linear-gradient(135deg, #F6DBC0, #F8F4E9)', border: '1px solid #F8F4E9' }} />
-                  <strong style={{ color: 'var(--gold-bright)' }}>Selected</strong>
-                </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <span className="seat-legend-box" style={{ background: 'rgba(147, 80, 115, 0.28)', border: '1px solid #fda4af' }} />
-                  <strong style={{ color: 'var(--danger-text)' }}>Booked / Held</strong>
-                </span>
-              </div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Scroll horizontally inside wide rows on mobile screens.
-              </div>
-            </div>
-
             {loading && !seatData ? (
-              <div className="card">Loading auditorium seat map...</div>
+              <div className="card">Loading 3D Biju Patnaik Auditorium...</div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 24 }}>
-                {/* AUDITORIUM SEAT MAP */}
-                <div className="auditorium-shell">
-                  <div className="auditorium-stage">
-                    STAGE · RAYAGADA TALENTED AWARDS
-                  </div>
-
-                  <div className="grid-2" style={{ gap: 14 }}>
-                    {renderSectionBlock('BALCONY_YOUTH_L', 'Booked')}
-                    {renderSectionBlock('BALCONY_YOUTH_R', 'Booked')}
-                  </div>
-                  {renderSectionBlock('ARTISTS_SPECIAL', 'Booked')}
-                  {renderSectionBlock('TOP_ARENA', 'Booked')}
-                  {renderSectionBlock('MID_ARENA', 'Booked')}
-                  <div className="grid-2" style={{ gap: 14 }}>
-                    {renderSectionBlock('SIDE_MEDIA_L', 'Booked')}
-                    {renderSectionBlock('SIDE_MEDIA_R', 'Booked')}
-                  </div>
-                  <div className="grid-2" style={{ gap: 14 }}>
-                    {renderSectionBlock('FRONT_PHOTOGRAPHY', 'Booked')}
-                    {renderSectionBlock('FRONT_SENIORS', 'Booked')}
-                    {renderSectionBlock('FAMILY_GUESTS', 'Booked')}
-                    {renderSectionBlock('CELEBRITY_GUESTS', 'Booked')}
-                    {renderSectionBlock('VIP_GUESTS', 'Booked')}
-                    {renderSectionBlock('SPECIAL_GUESTS', 'Booked')}
-                  </div>
-                </div>
+                {/* 3D BIJU PATNAIK AUDITORIUM RECONSTRUCTION */}
+                <AuditoriumBooking3D
+                  seats={seatData?.seats || []}
+                  sections={seatData?.sections || []}
+                  selectedCodes={selectedCodes}
+                  stageConfig={seatData?.stage_config || meta?.stage_config}
+                  onToggleSeat={handleSeatTap}
+                  uiMode={uiMode}
+                  holdExpiresAt={holdExpiresAt}
+                />
 
                 {/* CHECKOUT (STEP 1 DETAILS -> STEP 2 QR PAYMENT) & LOOKUP */}
                 <div className="grid-2" style={{ alignItems: 'start' }}>

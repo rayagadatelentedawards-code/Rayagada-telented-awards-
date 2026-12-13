@@ -4,6 +4,13 @@ import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { TALENT_CATEGORIES, SEASON3_MEMORIES } from './seed.js';
 import { AUDITORIUM_LAYOUT_SPEC } from './seatsSeed.js';
+import {
+  enrichSeatsWithLocks,
+  syncSeatHolds,
+  checkBookingLockConflicts,
+  releaseSeatHolds,
+} from './seatLocks.js';
+import { DEFAULT_STAGE_CONFIG, normalizeStageConfig } from './auditoriumStageConfig.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_MODE, normalizePhone, isValidPhone, getWindowState } from './auth.js';
 import { normalizeImageUpload } from './imageNormalize.js';
 import { createNotificationManager } from './notify.js';
@@ -33,9 +40,11 @@ export function createSupabaseStore() {
   let schemaReady = false;
   let adminUserSynced = false;
   let cachedQrConfig = null;
+  let cachedStageConfig = null;
   let cachedSiteContent = null;
   let cachedGalleryMeta = null;
   const QR_CONFIG_PATH = 'qr/payment-qr-settings.json';
+  const STAGE_CONFIG_PATH = 'site/auditorium-event.json';
   const SITE_CONTENT_PATH = 'site/content.json';
   const GALLERY_META_PATH = 'site/gallery-meta.json';
   const NOTIFY_CONFIG_PATH = 'site/notifications-config.json';
@@ -216,6 +225,35 @@ export function createSupabaseStore() {
       cachedQrConfig = defaults;
       return defaults;
     }
+  }
+
+  async function getStageConfig() {
+    if (cachedStageConfig) return cachedStageConfig;
+    try {
+      const { data, error } = await sb.storage.from(BUCKET).download(STAGE_CONFIG_PATH);
+      if (error || !data) {
+        cachedStageConfig = normalizeStageConfig(DEFAULT_STAGE_CONFIG);
+        return cachedStageConfig;
+      }
+      cachedStageConfig = normalizeStageConfig(JSON.parse(await data.text()));
+      return cachedStageConfig;
+    } catch {
+      cachedStageConfig = normalizeStageConfig(DEFAULT_STAGE_CONFIG);
+      return cachedStageConfig;
+    }
+  }
+
+  async function saveStageConfig(nextCfg) {
+    const payload = normalizeStageConfig({ ...nextCfg, updated_at: new Date().toISOString() });
+    const { error } = await sb.storage
+      .from(BUCKET)
+      .upload(STAGE_CONFIG_PATH, Buffer.from(JSON.stringify(payload, null, 2)), {
+        contentType: 'application/json',
+        upsert: true,
+      });
+    if (error) throw new Error(`Could not save stage settings: ${error.message}`);
+    cachedStageConfig = payload;
+    return payload;
   }
 
   async function savePaymentQrConfig(nextConfig) {
@@ -570,11 +608,12 @@ export function createSupabaseStore() {
     getSupabaseAuthStatus,
 
     async getMeta() {
-      const [{ data: seasons }, { data: categories }, paymentQr, siteContent] = await Promise.all([
+      const [{ data: seasons }, { data: categories }, paymentQr, siteContent, stageConfig] = await Promise.all([
         sb.from('seasons').select('*').order('season_number', { ascending: false }),
         sb.from('categories').select('*').order('sort_order', { ascending: true }),
         getPaymentQrConfig(),
         getSiteContent(),
+        getStageConfig(),
       ]);
       const enriched = (seasons || []).map(enrichSeason);
       const currentSeason = enriched.find((s) => s.is_current === 1) || enriched[0] || null;
@@ -631,6 +670,7 @@ export function createSupabaseStore() {
         currentSeason,
         categories: categories || [],
         payment_qr: paymentQr,
+        stage_config: stageConfig,
         stats: {
           total_categories: (categories || []).length,
           total_seasons: enriched.length,
@@ -1643,27 +1683,90 @@ export function createSupabaseStore() {
       return { status: 200, data: { ok: true } };
     },
 
-    async getSeasonSeats(seasonId) {
+    async getSeasonSeats(seasonId, holderId = '') {
       const { data: rawSeason } = await sb.from('seasons').select('*').eq('id', seasonId).maybeSingle();
       if (!rawSeason) return null;
       await ensureSeatsForSeason(seasonId);
-      const [{ data: sections }, { data: seats }] = await Promise.all([
+      const [{ data: sections }, { data: seats }, stageConfig] = await Promise.all([
         sb.from('seat_sections').select('*').eq('season_id', seasonId).order('sort_order'),
         sb.from('seats').select('*').eq('season_id', seasonId).order('sort_order'),
+        getStageConfig(),
       ]);
+      const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
       const secMap = new Map((sections || []).map((s) => [s.code, s]));
-      const enrichedSeats = (seats || []).map((s) => ({
+      const baseSeats = (seats || []).map((s) => ({
         ...s,
         section_label: secMap.get(s.section_code)?.label || s.section_code,
         price: secMap.get(s.section_code)?.price ?? 199,
       }));
-      const available = enrichedSeats.filter((s) => s.status === 'available').length;
+      const enrichedSeats = enrichSeatsWithLocks(baseSeats, seasonId, holderId, unavailableSet);
+      const available = enrichedSeats.filter((s) => s.effective_status === 'available' || s.effective_status === 'held_by_me').length;
+      const reserved = enrichedSeats.filter((s) => s.effective_status === 'reserved').length;
+      const unavailable = enrichedSeats.filter((s) => s.effective_status === 'unavailable').length;
+      const booked = enrichedSeats.filter((s) => s.effective_status === 'booked').length;
       return {
         season: enrichSeason(rawSeason),
         sections: sections || [],
         seats: enrichedSeats,
-        summary: { total: enrichedSeats.length, available, booked: enrichedSeats.length - available },
+        stage_config: stageConfig,
+        summary: {
+          total: enrichedSeats.length,
+          available,
+          booked,
+          reserved,
+          unavailable,
+        },
       };
+    },
+
+    async lockSeasonSeats(seasonId, { seat_codes = [], holder_id = '' } = {}) {
+      const { data: season } = await sb.from('seasons').select('*').eq('id', seasonId).maybeSingle();
+      if (!season) return { status: 404, error: 'Season not found.' };
+      if (season.status === 'completed' || getWindowState(season.reg_start, season.reg_end) !== 'open') {
+        return { status: 403, error: 'Auditorium seat booking is currently closed.' };
+      }
+      await ensureSeatsForSeason(seasonId);
+      const [{ data: seats }, stageConfig] = await Promise.all([
+        sb.from('seats').select('seat_code, status').eq('season_id', seasonId),
+        getStageConfig(),
+      ]);
+      const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
+      const blocked = new Set(
+        (seats || [])
+          .filter((s) => s.status !== 'available' || unavailableSet.has(s.seat_code))
+          .map((s) => s.seat_code)
+      );
+      const res = syncSeatHolds({
+        seasonId,
+        seatCodes: seat_codes,
+        holderId: holder_id,
+        unavailableOrBookedSet: blocked,
+      });
+      if (!res.ok) return { status: res.status || 409, error: res.error };
+      return { status: 200, data: res };
+    },
+
+    async updateStageConfig(body = {}, posterFile = null) {
+      const cur = await getStageConfig();
+      let ledPosterUrl = body.clear_poster === 'true' || body.clear_poster === true ? '' : cur.led_poster_url;
+      if (posterFile) {
+        const up = await uploadFile(posterFile, 'stage');
+        if (up) ledPosterUrl = up;
+      } else if (body.led_poster_url !== undefined) {
+        const cleanUrl = String(body.led_poster_url || '').trim();
+        if (!cleanUrl || isSafeHttpUrl(cleanUrl)) ledPosterUrl = cleanUrl;
+      }
+      const next = await saveStageConfig({
+        ...cur,
+        event_preset: body.event_preset ?? cur.event_preset,
+        event_title: body.event_title ?? cur.event_title,
+        event_subtitle: body.event_subtitle ?? cur.event_subtitle,
+        event_date_label: body.event_date_label ?? cur.event_date_label,
+        decoration_theme: body.decoration_theme ?? cur.decoration_theme,
+        lighting_mood: body.lighting_mood ?? cur.lighting_mood,
+        led_poster_url: ledPosterUrl,
+      });
+      return { status: 200, data: { stage_config: next, message: '3D Auditorium stage event updated!' } };
     },
 
     async bookSeats(seasonId, body) {
@@ -1687,19 +1790,26 @@ export function createSupabaseStore() {
       }
 
       await ensureSeatsForSeason(seasonId);
-      const [{ data: selectedRows }, { data: sections }] = await Promise.all([
+      const [{ data: selectedRows }, { data: sections }, stageConfig] = await Promise.all([
         sb.from('seats').select('*').eq('season_id', seasonId).in('seat_code', uniqueCodes),
         sb.from('seat_sections').select('*').eq('season_id', seasonId),
+        getStageConfig(),
       ]);
 
       if ((selectedRows || []).length !== uniqueCodes.length) {
         return { status: 404, error: 'One or more selected seats do not exist.' };
       }
+      const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
       const secMap = new Map((sections || []).map((s) => [s.code, s]));
-      const unavailable = selectedRows.filter((s) => s.status !== 'available');
+      const unavailable = selectedRows.filter((s) => s.status !== 'available' || unavailableSet.has(s.seat_code));
       if (unavailable.length > 0) {
         const labels = unavailable.map((s) => `${secMap.get(s.section_code)?.label || s.section_code} ${s.row_label}-${s.seat_number}`).join(', ');
-        return { status: 409, error: `Seat(s) not available (already booked): ${labels}. Please choose green available seats.` };
+        return { status: 409, error: `Seat(s) not available (already booked/disabled): ${labels}. Please choose green available seats.` };
+      }
+
+      const lockConflicts = checkBookingLockConflicts(seasonId, uniqueCodes, body.holder_id || '');
+      if (lockConflicts.length > 0) {
+        return { status: 409, error: `Seat(s) temporarily reserved by another user: ${lockConflicts.join(', ')}. Please select other green seats.` };
       }
 
       const displaySeats = selectedRows.map((s) => {
@@ -1749,6 +1859,7 @@ export function createSupabaseStore() {
         return { status: 409, error: 'One or more seats were just booked by someone else. Please refresh and pick green seats.' };
       }
 
+      releaseSeatHolds(seasonId, uniqueCodes, body.holder_id || '');
       const formattedBooking = formatSeatBooking(booking, displaySeats);
       void notifier.notifySeatBookingSubmitted({ ...formattedBooking, email: String(body.email || '').trim() }, displaySeats);
 
@@ -1792,14 +1903,18 @@ export function createSupabaseStore() {
 
     async getAdminSeats(seasonId) {
       await ensureSeatsForSeason(seasonId);
-      const [{ data: sections }, { data: seats }, { data: bookings }] = await Promise.all([
+      const [{ data: sections }, { data: seats }, { data: bookings }, stageConfig] = await Promise.all([
         sb.from('seat_sections').select('*').eq('season_id', seasonId).order('sort_order'),
         sb.from('seats').select('*').eq('season_id', seasonId).order('sort_order'),
         sb.from('seat_bookings').select('*').eq('season_id', seasonId).order('created_at', { ascending: false }),
+        getStageConfig(),
       ]);
+      const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
+      const enrichedSeats = enrichSeatsWithLocks(seats || [], seasonId, '', unavailableSet);
       return {
         sections: sections || [],
-        seats: seats || [],
+        seats: enrichedSeats,
+        stage_config: stageConfig,
         bookings: (bookings || []).map((b) => formatSeatBooking(b)),
       };
     },
@@ -1814,11 +1929,39 @@ export function createSupabaseStore() {
     },
 
     async toggleSeats({ season_id, status, seat_codes, section_code, row_label }) {
-      let q = sb.from('seats').update(status === 'available' ? { status, booking_id: null } : { status }).eq('season_id', Number(season_id));
+      const sid = Number(season_id);
+      let targetCodes = Array.isArray(seat_codes) && seat_codes.length > 0 ? seat_codes.map(String) : null;
+      if (!targetCodes) {
+        let fq = sb.from('seats').select('seat_code').eq('season_id', sid);
+        if (section_code && row_label) fq = fq.eq('section_code', section_code).eq('row_label', row_label);
+        else if (section_code) fq = fq.eq('section_code', section_code);
+        const { data: matched } = await fq;
+        targetCodes = (matched || []).map((r) => r.seat_code);
+      }
+
+      const stageCfg = await getStageConfig();
+      const mapBySeason = { ...(stageCfg.unavailable_by_season || {}) };
+      const curSet = new Set(mapBySeason[String(sid)] || []);
+
+      if (status === 'unavailable') {
+        for (const c of targetCodes) curSet.add(c);
+        mapBySeason[String(sid)] = [...curSet];
+        await saveStageConfig({ ...stageCfg, unavailable_by_season: mapBySeason });
+        return { ok: true, message: `Marked ${targetCodes.length} seat(s) as unavailable (grey).` };
+      }
+
+      for (const c of targetCodes) curSet.delete(c);
+      mapBySeason[String(sid)] = [...curSet];
+      await saveStageConfig({ ...stageCfg, unavailable_by_season: mapBySeason });
+
+      let q = sb.from('seats').update(status === 'available' ? { status, booking_id: null } : { status }).eq('season_id', sid);
       if (Array.isArray(seat_codes) && seat_codes.length > 0) q = q.in('seat_code', seat_codes);
       else if (section_code && row_label) q = q.eq('section_code', section_code).eq('row_label', row_label);
       else if (section_code) q = q.eq('section_code', section_code);
       await q;
+      if (status === 'available') {
+        releaseSeatHolds(sid, targetCodes, '');
+      }
       return { ok: true, message: `Updated seat availability to ${status}.` };
     },
 

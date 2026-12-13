@@ -8,6 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { db, initSchema } from './db.js';
 import { seedDatabase } from './seed.js';
 import { ensureSeatsForSeason } from './seatsSeed.js';
+import {
+  enrichSeatsWithLocks,
+  syncSeatHolds,
+  checkBookingLockConflicts,
+  releaseSeatHolds,
+} from './seatLocks.js';
+import { DEFAULT_STAGE_CONFIG, normalizeStageConfig } from './auditoriumStageConfig.js';
 import { createSupabaseStore } from './supabaseStore.js';
 import { createSupabaseRouter } from './supabaseRouter.js';
 import { normalizeImageUpload } from './imageNormalize.js';
@@ -103,7 +110,7 @@ const storage = multer.diskStorage({
       cb(null, path.join(UPLOADS_DIR, 'works'));
     } else if (file.fieldname === 'gallery_image') {
       cb(null, path.join(UPLOADS_DIR, 'gallery'));
-    } else if (file.fieldname === 'qr_image') {
+    } else if (file.fieldname === 'qr_image' || file.fieldname === 'stage_poster') {
       cb(null, path.join(UPLOADS_DIR, 'qr'));
     } else {
       cb(null, UPLOADS_DIR);
@@ -207,6 +214,25 @@ function saveSqlitePaymentQr(next) {
   };
   db.prepare(
     `INSERT INTO site_settings (key, value) VALUES ('payment_qr', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(JSON.stringify(payload));
+  return payload;
+}
+
+function getSqliteStageConfig() {
+  const row = db.prepare("SELECT value FROM site_settings WHERE key = 'auditorium_stage_config'").get();
+  if (!row) return normalizeStageConfig(DEFAULT_STAGE_CONFIG);
+  try {
+    return normalizeStageConfig(JSON.parse(row.value));
+  } catch {
+    return normalizeStageConfig(DEFAULT_STAGE_CONFIG);
+  }
+}
+
+function saveSqliteStageConfig(next) {
+  const payload = normalizeStageConfig({ ...next, updated_at: new Date().toISOString() });
+  db.prepare(
+    `INSERT INTO site_settings (key, value) VALUES ('auditorium_stage_config', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ).run(JSON.stringify(payload));
   return payload;
@@ -372,6 +398,7 @@ app.get('/api/meta', async (_req, res) => {
     currentSeason,
     categories,
     payment_qr: getSqlitePaymentQr(),
+    stage_config: getSqliteStageConfig(),
     stats,
   });
 });
@@ -1518,12 +1545,14 @@ app.get('/api/seasons/:id/seats', (req, res) => {
   if (!season) return res.status(404).json({ error: 'Season not found.' });
 
   ensureSeatsForSeason(seasonId);
+  const stageConfig = getSqliteStageConfig();
+  const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
 
   const sections = db
     .prepare('SELECT * FROM seat_sections WHERE season_id = ? ORDER BY sort_order ASC')
     .all(seasonId);
 
-  const seats = db
+  const rawSeats = db
     .prepare(
       `SELECT s.*, sec.label AS section_label, sec.price
        FROM seats s
@@ -1533,15 +1562,64 @@ app.get('/api/seasons/:id/seats', (req, res) => {
     )
     .all(seasonId);
 
-  const available = seats.filter((s) => s.status === 'available').length;
-  const booked = seats.length - available;
+  const seats = enrichSeatsWithLocks(rawSeats, seasonId, String(req.query.holder_id || ''), unavailableSet);
+  const available = seats.filter((s) => s.effective_status === 'available' || s.effective_status === 'held_by_me').length;
+  const reserved = seats.filter((s) => s.effective_status === 'reserved').length;
+  const unavailable = seats.filter((s) => s.effective_status === 'unavailable').length;
+  const booked = seats.filter((s) => s.effective_status === 'booked').length;
 
   res.json({
     season,
     sections,
     seats,
-    summary: { total: seats.length, available, booked },
+    stage_config: stageConfig,
+    summary: { total: seats.length, available, booked, reserved, unavailable },
   });
+});
+
+app.post('/api/seasons/:id/seats/lock', (req, res) => {
+  const seasonId = Number(req.params.id);
+  const season = db.prepare('SELECT * FROM seasons WHERE id = ?').get(seasonId);
+  if (!season) return res.status(404).json({ error: 'Season not found.' });
+  if (season.status === 'completed' || getWindowState(season.reg_start, season.reg_end) !== 'open') {
+    return res.status(403).json({ error: 'Auditorium seat booking is currently closed.' });
+  }
+  ensureSeatsForSeason(seasonId);
+  const stageConfig = getSqliteStageConfig();
+  const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
+  const rows = db.prepare('SELECT seat_code, status FROM seats WHERE season_id = ?').all(seasonId);
+  const blocked = new Set(rows.filter((r) => r.status !== 'available' || unavailableSet.has(r.seat_code)).map((r) => r.seat_code));
+  const result = syncSeatHolds({
+    seasonId,
+    seatCodes: req.body?.seat_codes || [],
+    holderId: req.body?.holder_id || '',
+    unavailableOrBookedSet: blocked,
+  });
+  if (!result.ok) return res.status(result.status || 409).json({ error: result.error });
+  res.json(result);
+});
+
+app.post('/api/admin/auditorium-stage', requireAdmin, upload.single('stage_poster'), async (req, res) => {
+  const cur = getSqliteStageConfig();
+  let ledPosterUrl = req.body?.clear_poster === 'true' || req.body?.clear_poster === true ? '' : cur.led_poster_url;
+  if (req.file) {
+    await normalizeImageUpload(req.file);
+    ledPosterUrl = `/uploads/qr/${req.file.filename}`;
+  } else if (req.body?.led_poster_url !== undefined) {
+    const cleanUrl = String(req.body.led_poster_url || '').trim();
+    if (!cleanUrl || isSafeHttpUrl(cleanUrl)) ledPosterUrl = cleanUrl;
+  }
+  const saved = saveSqliteStageConfig({
+    ...cur,
+    event_preset: req.body?.event_preset ?? cur.event_preset,
+    event_title: req.body?.event_title ?? cur.event_title,
+    event_subtitle: req.body?.event_subtitle ?? cur.event_subtitle,
+    event_date_label: req.body?.event_date_label ?? cur.event_date_label,
+    decoration_theme: req.body?.decoration_theme ?? cur.decoration_theme,
+    lighting_mood: req.body?.lighting_mood ?? cur.lighting_mood,
+    led_poster_url: ledPosterUrl,
+  });
+  res.json({ stage_config: saved, message: '3D Auditorium stage event updated!' });
 });
 
 app.post('/api/seasons/:id/seats/book', (req, res) => {
@@ -1601,12 +1679,21 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
       return res.status(404).json({ error: 'One or more selected seats do not exist.' });
     }
 
-    const unavailable = selectedRows.filter((s) => s.status !== 'available');
+    const stageConfig = getSqliteStageConfig();
+    const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
+    const unavailable = selectedRows.filter((s) => s.status !== 'available' || unavailableSet.has(s.seat_code));
     if (unavailable.length > 0) {
       db.exec('ROLLBACK');
       const labels = unavailable.map((s) => `${s.section_label} ${s.row_label}-${s.seat_number}`).join(', ');
       return res.status(409).json({
-        error: `Seat(s) not available (already booked): ${labels}. Please choose green available seats.`,
+        error: `Seat(s) not available (already booked/disabled): ${labels}. Please choose green available seats.`,
+      });
+    }
+    const lockConflicts = checkBookingLockConflicts(seasonId, uniqueCodes, req.body?.holder_id || '');
+    if (lockConflicts.length > 0) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({
+        error: `Seat(s) temporarily reserved by another customer: ${lockConflicts.join(', ')}. Please choose another seat.`,
       });
     }
 
@@ -1650,6 +1737,7 @@ app.post('/api/seasons/:id/seats/book', (req, res) => {
     ).run(bookingId, seasonId, ...uniqueCodes);
 
     db.exec('COMMIT');
+    releaseSeatHolds(seasonId, uniqueCodes, req.body?.holder_id || '');
 
     const booking = db.prepare('SELECT * FROM seat_bookings WHERE id = ?').get(bookingId);
     const formattedBooking = formatSqliteSeatBooking(booking);
@@ -1701,19 +1789,22 @@ app.get('/api/seasons/:id/seats/lookup', (req, res) => {
 app.get('/api/admin/seasons/:id/seats', requireAdmin, (req, res) => {
   const seasonId = Number(req.params.id);
   ensureSeatsForSeason(seasonId);
+  const stageConfig = getSqliteStageConfig();
+  const unavailableSet = new Set(stageConfig.unavailable_by_season?.[String(seasonId)] || []);
 
   const sections = db
     .prepare('SELECT * FROM seat_sections WHERE season_id = ? ORDER BY sort_order ASC')
     .all(seasonId);
-  const seats = db
+  const rawSeats = db
     .prepare('SELECT * FROM seats WHERE season_id = ? ORDER BY sort_order ASC')
     .all(seasonId);
+  const seats = enrichSeatsWithLocks(rawSeats, seasonId, '', unavailableSet);
   const bookings = db
     .prepare('SELECT * FROM seat_bookings WHERE season_id = ? ORDER BY created_at DESC')
     .all(seasonId)
     .map(formatSqliteSeatBooking);
 
-  res.json({ sections, seats, bookings });
+  res.json({ sections, seats, stage_config: stageConfig, bookings });
 });
 
 app.post('/api/admin/seat-bookings/:id/approve', requireAdmin, (req, res) => {
@@ -1763,9 +1854,41 @@ app.patch('/api/admin/seats/section-price', requireAdmin, (req, res) => {
 app.patch('/api/admin/seats/toggle', requireAdmin, (req, res) => {
   const { season_id, status, seat_codes, section_code, row_label } = req.body || {};
   const seasonId = Number(season_id);
-  if (!['available', 'booked'].includes(status)) {
-    return res.status(400).json({ error: 'Status must be available or booked.' });
+  if (!['available', 'booked', 'unavailable'].includes(status)) {
+    return res.status(400).json({ error: 'Status must be available, booked, or unavailable.' });
   }
+
+  let targetCodes = Array.isArray(seat_codes) && seat_codes.length > 0 ? seat_codes.map(String) : [];
+  if (targetCodes.length === 0) {
+    if (section_code && row_label) {
+      targetCodes = db
+        .prepare('SELECT seat_code FROM seats WHERE season_id = ? AND section_code = ? AND row_label = ?')
+        .all(seasonId, section_code, row_label)
+        .map((r) => r.seat_code);
+    } else if (section_code) {
+      targetCodes = db
+        .prepare('SELECT seat_code FROM seats WHERE season_id = ? AND section_code = ?')
+        .all(seasonId, section_code)
+        .map((r) => r.seat_code);
+    } else {
+      return res.status(400).json({ error: 'Specify seat_codes or section_code.' });
+    }
+  }
+
+  const stageCfg = getSqliteStageConfig();
+  const mapBySeason = { ...(stageCfg.unavailable_by_season || {}) };
+  const curSet = new Set(mapBySeason[String(seasonId)] || []);
+
+  if (status === 'unavailable') {
+    for (const c of targetCodes) curSet.add(c);
+    mapBySeason[String(seasonId)] = [...curSet];
+    saveSqliteStageConfig({ ...stageCfg, unavailable_by_season: mapBySeason });
+    return res.json({ ok: true, message: `Marked ${targetCodes.length} seat(s) as unavailable (grey).` });
+  }
+
+  for (const c of targetCodes) curSet.delete(c);
+  mapBySeason[String(seasonId)] = [...curSet];
+  saveSqliteStageConfig({ ...stageCfg, unavailable_by_season: mapBySeason });
 
   if (Array.isArray(seat_codes) && seat_codes.length > 0) {
     const placeholders = seat_codes.map(() => '?').join(',');
@@ -1783,10 +1906,11 @@ app.patch('/api/admin/seats/toggle', requireAdmin, (req, res) => {
       `UPDATE seats SET status = ?, booking_id = CASE WHEN ? = 'available' THEN NULL ELSE booking_id END
        WHERE season_id = ? AND section_code = ?`
     ).run(status, status, seasonId, section_code);
-  } else {
-    return res.status(400).json({ error: 'Specify seat_codes or section_code.' });
   }
 
+  if (status === 'available') {
+    releaseSeatHolds(seasonId, targetCodes, '');
+  }
   res.json({ ok: true, message: `Updated seat availability to ${status}.` });
 });
 
