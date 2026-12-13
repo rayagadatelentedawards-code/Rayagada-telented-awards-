@@ -3,6 +3,46 @@ import { ADMIN_EMAIL, normalizePhone } from './auth.js';
 import { isSafeWebhookUrl } from './security.js';
 
 const SMSGATE_DEFAULT_URL = 'https://api.sms-gate.app/3rdparty/v1/messages';
+const TERMII_DEFAULT_BASE_URL = 'https://v4.api.termii.com';
+const SECRET_FIELDS = [
+  'brevo_api_key',
+  'resend_api_key',
+  'gmail_webhook_url',
+  'termii_api_key',
+  'smsgate_password',
+  'httpsms_api_key',
+  'sms_webhook_url',
+  'fast2sms_api_key',
+];
+
+function getNotifyKey() {
+  const seed = process.env.NOTIFY_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.ADMIN_PASSWORD || 'rta-notify-local';
+  return crypto.createHash('sha256').update(String(seed)).digest();
+}
+
+function encryptSecret(plain) {
+  const s = String(plain || '').trim();
+  if (!s) return '';
+  if (s.startsWith('enc:v1:')) return s;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getNotifyKey(), iv);
+  const enc = Buffer.concat([cipher.update(s, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function decryptSecret(val) {
+  const s = String(val || '').trim();
+  if (!s || !s.startsWith('enc:v1:')) return s;
+  try {
+    const [, , ivHex, tagHex, encHex] = s.split(':');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getNotifyKey(), Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    return Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
 
 export const DEFAULT_NOTIFICATION_CONFIG = {
   email_mode: process.env.GMAIL_WEBHOOK_URL
@@ -12,15 +52,17 @@ export const DEFAULT_NOTIFICATION_CONFIG = {
       : process.env.RESEND_API_KEY
         ? 'resend'
         : 'none',
-  sms_mode: process.env.SMSGATE_USERNAME && process.env.SMSGATE_PASSWORD
-    ? 'smsgate'
-    : process.env.HTTPSMS_API_KEY
-      ? 'httpsms'
-      : process.env.SMS_WEBHOOK_URL
-        ? 'webhook'
-        : process.env.FAST2SMS_API_KEY
-          ? 'fast2sms'
-          : 'manual_links',
+  sms_mode: process.env.TERMII_API_KEY
+    ? 'termii'
+    : process.env.SMSGATE_USERNAME && process.env.SMSGATE_PASSWORD
+      ? 'smsgate'
+      : process.env.HTTPSMS_API_KEY
+        ? 'httpsms'
+        : process.env.SMS_WEBHOOK_URL
+          ? 'webhook'
+          : process.env.FAST2SMS_API_KEY
+            ? 'fast2sms'
+            : 'manual_links',
   sender_name: 'Rayagada Talented Awards · MMET',
   sender_email: process.env.SMTP_FROM || 'mmetrgda@gmail.com',
   admin_notify_email: process.env.NOTIFY_ADMIN_EMAIL || ADMIN_EMAIL || 'rayagadatelentedawards@gmail.com',
@@ -28,6 +70,10 @@ export const DEFAULT_NOTIFICATION_CONFIG = {
   brevo_api_key: process.env.BREVO_API_KEY || '',
   resend_api_key: process.env.RESEND_API_KEY || '',
   gmail_webhook_url: process.env.GMAIL_WEBHOOK_URL || '',
+  termii_api_key: process.env.TERMII_API_KEY || '',
+  termii_base_url: String(process.env.TERMII_BASE_URL || TERMII_DEFAULT_BASE_URL).replace(/\/+$/, ''),
+  termii_sender_id: process.env.TERMII_SENDER_ID || 'N-Alert',
+  termii_channel: process.env.TERMII_CHANNEL || 'dnd',
   smsgate_username: process.env.SMSGATE_USERNAME || '',
   smsgate_password: process.env.SMSGATE_PASSWORD || '',
   smsgate_server_url: process.env.SMSGATE_URL || SMSGATE_DEFAULT_URL,
@@ -101,9 +147,13 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
     if (cachedConfig) return cachedConfig;
     try {
       const saved = await loadSettings();
+      const decrypted = { ...(saved || {}) };
+      for (const k of SECRET_FIELDS) {
+        if (decrypted[k]) decrypted[k] = decryptSecret(decrypted[k]);
+      }
       cachedConfig = {
         ...DEFAULT_NOTIFICATION_CONFIG,
-        ...(saved || {}),
+        ...decrypted,
         triggers: {
           ...DEFAULT_NOTIFICATION_CONFIG.triggers,
           ...(saved?.triggers || {}),
@@ -125,7 +175,11 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
       ...nextCfg,
       logs: Array.isArray(nextCfg.logs) ? nextCfg.logs.slice(0, 60) : [],
     };
-    await saveSettings(cachedConfig);
+    const toStore = { ...cachedConfig };
+    for (const k of SECRET_FIELDS) {
+      if (toStore[k]) toStore[k] = encryptSecret(toStore[k]);
+    }
+    await saveSettings(toStore);
     return cachedConfig;
   }
 
@@ -153,6 +207,7 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
   }
 
   function isSmsConfigured(cfg) {
+    if (cfg.sms_mode === 'termii') return Boolean(cfg.termii_api_key && cfg.termii_base_url);
     if (cfg.sms_mode === 'smsgate') return Boolean(cfg.smsgate_username && cfg.smsgate_password);
     if (cfg.sms_mode === 'httpsms') return Boolean(cfg.httpsms_api_key && cfg.httpsms_from_phone);
     if (cfg.sms_mode === 'webhook') return Boolean(cfg.sms_webhook_url);
@@ -184,6 +239,10 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         brevo_api_key: maskSecret(cfg.brevo_api_key),
         resend_api_key: maskSecret(cfg.resend_api_key),
         gmail_webhook_url: cfg.gmail_webhook_url ? maskSecret(cfg.gmail_webhook_url) : '',
+        termii_api_key: maskSecret(cfg.termii_api_key),
+        termii_base_url: cfg.termii_base_url || TERMII_DEFAULT_BASE_URL,
+        termii_sender_id: cfg.termii_sender_id || 'N-Alert',
+        termii_channel: cfg.termii_channel || 'dnd',
         smsgate_username: cfg.smsgate_username,
         smsgate_password: maskSecret(cfg.smsgate_password),
         smsgate_server_url: cfg.smsgate_server_url || SMSGATE_DEFAULT_URL,
@@ -194,6 +253,7 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         has_brevo_key: Boolean(cfg.brevo_api_key),
         has_resend_key: Boolean(cfg.resend_api_key),
         has_gmail_webhook: Boolean(cfg.gmail_webhook_url),
+        has_termii_key: Boolean(cfg.termii_api_key),
         has_smsgate_creds: Boolean(cfg.smsgate_username && cfg.smsgate_password),
         has_httpsms_key: Boolean(cfg.httpsms_api_key),
         has_sms_webhook: Boolean(cfg.sms_webhook_url),
@@ -221,6 +281,10 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
       body.smsgate_server_url !== undefined
         ? String(body.smsgate_server_url || '').trim() || SMSGATE_DEFAULT_URL
         : cur.smsgate_server_url || SMSGATE_DEFAULT_URL;
+    const nextTermiiBaseUrl =
+      body.termii_base_url !== undefined
+        ? String(body.termii_base_url || '').trim().replace(/\/+$/, '') || TERMII_DEFAULT_BASE_URL
+        : String(cur.termii_base_url || TERMII_DEFAULT_BASE_URL).replace(/\/+$/, '');
     if (nextGmailHook && !isSafeWebhookUrl(nextGmailHook)) {
       throw new Error('Gmail webhook URL must use HTTPS and a public host.');
     }
@@ -230,11 +294,14 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
     if (nextSmsgateUrl && !isSafeWebhookUrl(nextSmsgateUrl)) {
       throw new Error('SMSGate server URL must use HTTPS and a public host.');
     }
+    if (nextTermiiBaseUrl && !isSafeWebhookUrl(nextTermiiBaseUrl)) {
+      throw new Error('Termii Base URL must use HTTPS and a public host.');
+    }
 
     const next = {
       ...cur,
       email_mode: ['none', 'brevo', 'gmail_webhook', 'resend'].includes(body.email_mode) ? body.email_mode : cur.email_mode,
-      sms_mode: ['manual_links', 'smsgate', 'httpsms', 'webhook', 'fast2sms'].includes(body.sms_mode)
+      sms_mode: ['manual_links', 'termii', 'smsgate', 'httpsms', 'webhook', 'fast2sms'].includes(body.sms_mode)
         ? body.sms_mode
         : cur.sms_mode,
       sender_name: body.sender_name !== undefined ? String(body.sender_name || '').trim() || cur.sender_name : cur.sender_name,
@@ -246,6 +313,15 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
       brevo_api_key: secretField('brevo_api_key'),
       resend_api_key: secretField('resend_api_key'),
       gmail_webhook_url: nextGmailHook,
+      termii_api_key: secretField('termii_api_key'),
+      termii_base_url: nextTermiiBaseUrl,
+      termii_sender_id:
+        body.termii_sender_id !== undefined
+          ? String(body.termii_sender_id || '').trim().slice(0, 11) || 'N-Alert'
+          : cur.termii_sender_id || 'N-Alert',
+      termii_channel: ['dnd', 'generic', 'whatsapp'].includes(body.termii_channel)
+        ? body.termii_channel
+        : cur.termii_channel || 'dnd',
       smsgate_username: body.smsgate_username !== undefined ? String(body.smsgate_username || '').trim() : cur.smsgate_username,
       smsgate_password: secretField('smsgate_password'),
       smsgate_server_url: nextSmsgateUrl,
@@ -423,6 +499,33 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         });
         ok = res.ok;
         if (!ok) errMsg = await res.text().catch(() => `HTTP ${res.status}`);
+      } else if (cfg.sms_mode === 'termii') {
+        const baseUrl = String(cfg.termii_base_url || TERMII_DEFAULT_BASE_URL).replace(/\/+$/, '');
+        const endpoint = baseUrl.endsWith('/api/sms/send') ? baseUrl : `${baseUrl}/api/sms/send`;
+        if (!isSafeWebhookUrl(endpoint)) {
+          throw new Error('Blocked unsafe Termii Base URL');
+        }
+        const intlDigits = cleanTo.replace(/[^\d]/g, '');
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            api_key: cfg.termii_api_key,
+            to: intlDigits,
+            from: String(cfg.termii_sender_id || 'N-Alert').trim() || 'N-Alert',
+            sms: cleanMsg,
+            type: 'plain',
+            channel: cfg.termii_channel || 'dnd',
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const data = await res.json().catch(() => ({}));
+        ok = res.ok && (data.code === 'ok' || Boolean(data.message_id));
+        if (!ok) {
+          errMsg = data?.message || data?.error || `HTTP ${res.status}`;
+        }
       } else if (cfg.sms_mode === 'smsgate') {
         const targetUrl = cfg.smsgate_server_url || SMSGATE_DEFAULT_URL;
         if (!isSafeWebhookUrl(targetUrl)) {

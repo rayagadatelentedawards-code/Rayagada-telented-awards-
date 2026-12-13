@@ -39,22 +39,60 @@ export function createSupabaseStore() {
   const SITE_CONTENT_PATH = 'site/content.json';
   const GALLERY_META_PATH = 'site/gallery-meta.json';
   const NOTIFY_CONFIG_PATH = 'site/notifications-config.json';
+  const PRIVATE_BUCKET = 'awards-private';
   const PENDING_TXN_PREFIX = 'PENDING_APPROVAL|';
+  let privateBucketReady = false;
+
+  async function ensurePrivateBucket() {
+    if (privateBucketReady) return true;
+    try {
+      const { data: buckets } = await sb.storage.listBuckets();
+      if (!buckets?.some((b) => b.name === PRIVATE_BUCKET)) {
+        await sb.storage.createBucket(PRIVATE_BUCKET, { public: false });
+      }
+      privateBucketReady = true;
+    } catch {
+      // Fall back cleanly if service role permissions limit bucket creation
+    }
+    return privateBucketReady;
+  }
 
   const notifier = createNotificationManager({
     async loadSettings() {
-      const { data, error } = await sb.storage.from(BUCKET).download(NOTIFY_CONFIG_PATH);
-      if (error || !data) return null;
-      return JSON.parse(await data.text());
+      await ensurePrivateBucket();
+      const priv = await sb.storage.from(PRIVATE_BUCKET).download(NOTIFY_CONFIG_PATH);
+      if (!priv.error && priv.data) {
+        return JSON.parse(await priv.data.text());
+      }
+      // Migrate legacy config out of public bucket into private bucket
+      const legacy = await sb.storage.from(BUCKET).download(NOTIFY_CONFIG_PATH);
+      if (legacy.error || !legacy.data) return null;
+      const parsed = JSON.parse(await legacy.data.text());
+      if (privateBucketReady) {
+        await sb.storage
+          .from(PRIVATE_BUCKET)
+          .upload(NOTIFY_CONFIG_PATH, Buffer.from(JSON.stringify(parsed, null, 2)), {
+            contentType: 'application/json',
+            upsert: true,
+          })
+          .catch(() => {});
+        await sb.storage.from(BUCKET).remove([NOTIFY_CONFIG_PATH]).catch(() => {});
+      }
+      return parsed;
     },
     async saveSettings(cfg) {
+      await ensurePrivateBucket();
+      const targetBucket = privateBucketReady ? PRIVATE_BUCKET : BUCKET;
       const { error } = await sb.storage
-        .from(BUCKET)
+        .from(targetBucket)
         .upload(NOTIFY_CONFIG_PATH, Buffer.from(JSON.stringify(cfg, null, 2)), {
           contentType: 'application/json',
           upsert: true,
         });
       if (error) throw new Error(`Could not save notification settings: ${error.message}`);
+      if (privateBucketReady) {
+        await sb.storage.from(BUCKET).remove([NOTIFY_CONFIG_PATH]).catch(() => {});
+      }
     },
   });
 

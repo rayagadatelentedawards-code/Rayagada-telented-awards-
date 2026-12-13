@@ -36,6 +36,10 @@ export default function AdminNotificationsTab({ onNotice }) {
     brevo_api_key: '',
     resend_api_key: '',
     gmail_webhook_url: '',
+    termii_api_key: '',
+    termii_base_url: 'https://v4.api.termii.com',
+    termii_sender_id: 'N-Alert',
+    termii_channel: 'dnd',
     smsgate_username: '',
     smsgate_password: '',
     smsgate_server_url: 'https://api.sms-gate.app/3rdparty/v1/messages',
@@ -300,12 +304,63 @@ export default function AdminNotificationsTab({ onNotice }) {
               onChange={(e) => setForm({ ...form, sms_mode: e.target.value })}
             >
               <option value="manual_links">Built-in 1-Tap Free SIM SMS &amp; WhatsApp Buttons (₹0 Zero Setup)</option>
-              <option value="smsgate">SMSGate Free Android SIM Gateway — api.sms-gate.app (Recommended ₹0 Auto SMS)</option>
+              <option value="termii">Termii Cloud SMS API — v4.api.termii.com (API Key + Sender ID)</option>
+              <option value="smsgate">SMSGate Free Android SIM Gateway — api.sms-gate.app (₹0 Auto SIM SMS)</option>
               <option value="httpsms">httpSMS Free Android Phone SIM Gateway (Automated SIM SMS)</option>
               <option value="webhook">Custom Android SMS Gateway Webhook URL</option>
               <option value="fast2sms">Fast2SMS API Key</option>
             </select>
           </div>
+
+          {form.sms_mode === 'termii' && (
+            <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Connected via <strong style={{ color: 'var(--gold-bright)' }}>Termii v4 API</strong> (`POST /api/sms/send`).
+                Note: For Indian `+91` delivery, ensure an approved Sender ID and DLT template are active on your Termii dashboard.
+              </div>
+              <div className="form-field">
+                <label className="form-label">Termii API Key</label>
+                <input
+                  className="input"
+                  type="password"
+                  value={form.termii_api_key || ''}
+                  onChange={(e) => setForm({ ...form, termii_api_key: e.target.value })}
+                  placeholder="Paste Termii API key (tlv_...)"
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+                <div className="form-field">
+                  <label className="form-label">Termii Base URL</label>
+                  <input
+                    className="input"
+                    value={form.termii_base_url || 'https://v4.api.termii.com'}
+                    onChange={(e) => setForm({ ...form, termii_base_url: e.target.value })}
+                    placeholder="https://v4.api.termii.com"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Sender ID (3-11 chars)</label>
+                  <input
+                    className="input"
+                    value={form.termii_sender_id || 'N-Alert'}
+                    onChange={(e) => setForm({ ...form, termii_sender_id: e.target.value })}
+                    placeholder="N-Alert or approved ID"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Delivery Channel</label>
+                  <select
+                    className="select"
+                    value={form.termii_channel || 'dnd'}
+                    onChange={(e) => setForm({ ...form, termii_channel: e.target.value })}
+                  >
+                    <option value="dnd">dnd (OTP / Transactional Alerts)</option>
+                    <option value="generic">generic (Promotional Route)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
 
           {form.sms_mode === 'smsgate' && (
             <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
