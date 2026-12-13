@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import {
@@ -117,7 +118,8 @@ function createRoundedBoxGeo(width, height, depth, radius = 0.03) {
     bevelEnabled: true,
     bevelThickness: radius,
     bevelSize: radius,
-    bevelSegments: 3,
+    bevelSegments: 1,
+    curveSegments: 3,
   });
   geo.center();
   return geo;
@@ -140,7 +142,14 @@ function normalizeExtrudeUVs(geo, axisU = 'x', axisV = 'y') {
   uv.needsUpdate = true;
 }
 
-function createErgonomicBackGeo(width = 0.38, height = 0.54, depth = 0.075, bevel = 0.018) {
+function createErgonomicBackGeo(
+  width = 0.38,
+  height = 0.54,
+  depth = 0.075,
+  bevel = 0.018,
+  bevelSegments = 2,
+  curveSegments = 4
+) {
   const hw = width / 2 - bevel;
   const hh = height / 2 - bevel;
   const waist = hw * 0.9;
@@ -159,20 +168,15 @@ function createErgonomicBackGeo(width = 0.38, height = 0.54, depth = 0.075, beve
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 4,
-    curveSegments: 10,
+    bevelSegments,
+    curveSegments,
   });
   geo.center();
   normalizeExtrudeUVs(geo, 'x', 'y');
   return geo;
 }
 
-function createRearShellGeo(width = 0.405, height = 0.56, depth = 0.024, bevel = 0.008) {
-  return createErgonomicBackGeo(width, height, depth, bevel);
-}
-
-function createWaterfallSeatGeo(width = 0.39, height = 0.092, depth = 0.4, bevel = 0.016) {
-  // Draw ZY side profile in XY (+x_shape maps to front -Z after rotateY(PI/2))
+function createWaterfallSeatGeo(width = 0.39, height = 0.095, depth = 0.4, bevel = 0.016) {
   const hd = depth / 2 - bevel;
   const hh = height / 2 - bevel;
   const shape = new THREE.Shape();
@@ -188,8 +192,8 @@ function createWaterfallSeatGeo(width = 0.39, height = 0.092, depth = 0.4, bevel
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 4,
-    curveSegments: 10,
+    bevelSegments: 2,
+    curveSegments: 4,
   });
   geo.rotateY(Math.PI / 2);
   geo.center();
@@ -197,7 +201,62 @@ function createWaterfallSeatGeo(width = 0.39, height = 0.092, depth = 0.4, bevel
   return geo;
 }
 
+function prepColoredPart(rawGeo, { rx = 0, tx = 0, ty = 0, tz = 0 }, hexColor) {
+  const g = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
+  g.deleteAttribute('uv');
+  if (rx) g.rotateX(rx);
+  if (tx || ty || tz) g.translate(tx, ty, tz);
+  const count = g.attributes.position.count;
+  const c = new THREE.Color(hexColor);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return g;
+}
+
+function buildMergedChairGeometries() {
+  const rawCushion = createWaterfallSeatGeo(0.39, 0.095, 0.4, 0.016);
+  const rawBack = createErgonomicBackGeo(0.38, 0.54, 0.075, 0.018, 2, 4);
+
+  const cGeo = rawCushion.index ? rawCushion.toNonIndexed() : rawCushion.clone();
+  cGeo.rotateX(0.045);
+  cGeo.translate(0, 0.375, -0.015);
+
+  const bGeo = rawBack.index ? rawBack.toNonIndexed() : rawBack.clone();
+  bGeo.rotateX(0.16);
+  bGeo.translate(0, 0.685, 0.162);
+
+  const upholsteryGeo = mergeGeometries([cGeo, bGeo], false);
+  rawCushion.dispose();
+  rawBack.dispose();
+  cGeo.dispose();
+  bGeo.dispose();
+
+  const rawPan = createRoundedBoxGeo(0.395, 0.026, 0.37, 0.008);
+  const rawShell = createErgonomicBackGeo(0.405, 0.56, 0.024, 0.008, 1, 4);
+  const rawArm = createRoundedBoxGeo(0.038, 0.045, 0.34, 0.012);
+  const rawLeg = new THREE.BoxGeometry(0.034, 0.5, 0.052);
+
+  const parts = [
+    prepColoredPart(rawPan, { rx: 0.045, ty: 0.322, tz: 0.005 }, '#14151b'),
+    prepColoredPart(rawShell, { rx: 0.16, ty: 0.692, tz: 0.205 }, '#13141a'),
+    prepColoredPart(rawArm, { rx: 0.02, tx: -0.214, ty: 0.505, tz: 0.01 }, '#181920'),
+    prepColoredPart(rawArm, { rx: 0.02, tx: 0.214, ty: 0.505, tz: 0.01 }, '#181920'),
+    prepColoredPart(rawLeg, { tx: -0.214, ty: 0.25, tz: 0.03 }, '#22242d'),
+    prepColoredPart(rawLeg, { tx: 0.214, ty: 0.25, tz: 0.03 }, '#22242d'),
+  ];
+  const frameGeo = mergeGeometries(parts, false);
+  [rawPan, rawShell, rawArm, rawLeg, ...parts].forEach((g) => g.dispose());
+
+  return { upholsteryGeo, frameGeo };
+}
+
 function StageLedScreen({ stageConfig, accentColor }) {
+  const { invalidate } = useThree();
   const [posterTex, setPosterTex] = useState(null);
   const fallbackTex = useMemo(() => createDynamicLedTexture(stageConfig), [
     stageConfig?.event_preset,
@@ -210,6 +269,7 @@ function StageLedScreen({ stageConfig, accentColor }) {
     const url = String(stageConfig?.led_poster_url || '').trim();
     if (!url) {
       setPosterTex(null);
+      invalidate();
       return undefined;
     }
     let cancelled = false;
@@ -224,16 +284,20 @@ function StageLedScreen({ stageConfig, accentColor }) {
         }
         tex.colorSpace = THREE.SRGBColorSpace;
         setPosterTex(tex);
+        invalidate();
       },
       undefined,
       () => {
-        if (!cancelled) setPosterTex(null);
+        if (!cancelled) {
+          setPosterTex(null);
+          invalidate();
+        }
       }
     );
     return () => {
       cancelled = true;
     };
-  }, [stageConfig?.led_poster_url]);
+  }, [stageConfig?.led_poster_url, invalidate]);
 
   const activeTex = posterTex || fallbackTex;
 
@@ -500,32 +564,18 @@ function BijuPatnaikArchitecture({ stageConfig }) {
   return (
     <group>
       {/* Local Procedural Reflections (zero external HDR CDN requests) */}
-      <Environment resolution={256} frames={1} environmentIntensity={0.42}>
+      <Environment resolution={128} frames={1} environmentIntensity={0.48}>
         <Lightformer form="rect" intensity={2.2} color="#fff5e0" scale={[18, 28, 1]} position={[0, 10, -2]} rotation={[Math.PI / 2, 0, 0]} />
         <Lightformer form="rect" intensity={0.9} color="#ffe3ba" scale={[28, 5, 1]} position={[-11, 5, -2]} rotation={[0, Math.PI / 2, 0]} />
         <Lightformer form="rect" intensity={0.9} color="#ffe3ba" scale={[28, 5, 1]} position={[11, 5, -2]} rotation={[0, -Math.PI / 2, 0]} />
         <Lightformer form="rect" intensity={0.8} color="#93c5fd" scale={[8, 4, 1]} position={[0, 4, -18]} />
       </Environment>
 
-      {/* Architectural Hemisphere & Realistic Three-Point Hall Illumination */}
-      <hemisphereLight args={['#fff5e4', '#5c4b3b', ambientIntensity]} />
-      <directionalLight
-        position={[4.5, 10.2, 5.5]}
-        intensity={keyIntensity}
-        color="#fff3dc"
-        castShadow
-        shadow-mapSize={[1024, 1024]}
-        shadow-bias={-0.0005}
-      />
-      <pointLight position={[0, 9.5, 2]} intensity={keyIntensity * 14} distance={26} decay={1.6} color="#fff1d6" />
-      <pointLight position={[0, 9.4, -11]} intensity={keyIntensity * 18} distance={28} decay={1.6} color={spotColor} />
-      <pointLight position={[-6, 6.2, -14]} intensity={11} distance={18} decay={1.7} color={themePalette.accent} />
-      <pointLight position={[6, 6.2, -14]} intensity={11} distance={18} decay={1.7} color={themePalette.accent} />
-      <pointLight position={[0, 8.6, 12.2]} intensity={keyIntensity * 11} distance={20} decay={1.6} color="#fff3db" />
-      {/* Balcony Underside Soffit Downlights */}
-      {[-7.5, -2.5, 2.5, 7.5].map((lx, idx) => (
-        <pointLight key={idx} position={[lx, 3.4, 10.6]} intensity={2.4} distance={7.5} decay={2} color="#ffdfad" />
-      ))}
+      {/* Architectural Hemisphere & Realistic Balanced Hall Illumination (no heavy per-seat shadow pass) */}
+      <hemisphereLight args={['#fff5e4', '#5c4b3b', ambientIntensity + 0.14]} />
+      <directionalLight position={[4.5, 10.2, 5.5]} intensity={keyIntensity} color="#fff3dc" />
+      <pointLight position={[0, 9.4, -10.5]} intensity={keyIntensity * 22} distance={34} decay={1.55} color={spotColor} />
+      <pointLight position={[0, 9.2, 6.0]} intensity={keyIntensity * 18} distance={34} decay={1.55} color="#fff2d8" />
 
       {/* Polished Vitrified Cream Marble Hall Floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -2]} receiveShadow>
@@ -745,97 +795,77 @@ function InstancedAuditoriumSeats({
   hoveredCode,
   onHoverSeat,
   onSelectSeat,
+  isAndroid,
 }) {
-  const cushionRef = useRef(null);
-  const panRef = useRef(null);
-  const backRef = useRef(null);
-  const shellRef = useRef(null);
-  const armLeftRef = useRef(null);
-  const armRightRef = useRef(null);
-  const legLeftRef = useRef(null);
-  const legRightRef = useRef(null);
+  const { invalidate } = useThree();
+  const upholsteryRef = useRef(null);
+  const frameRef = useRef(null);
+  const lastHoverId = useRef(null);
 
   const fabricPBR = useMemo(() => createSeatFabricPBR(), []);
-  const cushionGeo = useMemo(() => createWaterfallSeatGeo(0.39, 0.095, 0.4, 0.016), []);
-  const panGeo = useMemo(() => createRoundedBoxGeo(0.395, 0.026, 0.37, 0.008), []);
-  const backGeo = useMemo(() => createErgonomicBackGeo(0.38, 0.54, 0.075, 0.018), []);
-  const shellGeo = useMemo(() => createRearShellGeo(0.405, 0.56, 0.024, 0.008), []);
-  const armGeo = useMemo(() => createRoundedBoxGeo(0.044, 0.045, 0.34, 0.014), []);
-  const legGeo = useMemo(() => createRoundedBoxGeo(0.036, 0.5, 0.055, 0.008), []);
+  const { upholsteryGeo, frameGeo } = useMemo(() => buildMergedChairGeometries(), []);
+
+  useEffect(() => {
+    return () => {
+      upholsteryGeo?.dispose();
+      frameGeo?.dispose();
+    };
+  }, [upholsteryGeo, frameGeo]);
 
   const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const colorTmp = useMemo(() => new THREE.Color(), []);
 
+  // Upload seat transform matrices ONLY when seat coordinates change
   useEffect(() => {
-    const cMesh = cushionRef.current;
-    const pMesh = panRef.current;
-    const bMesh = backRef.current;
-    const sMesh = shellRef.current;
-    const aL = armLeftRef.current;
-    const aR = armRightRef.current;
-    const lL = legLeftRef.current;
-    const lR = legRightRef.current;
-    if (!cMesh || !pMesh || !bMesh || !sMesh || !aL || !aR || !lL || !lR) return;
+    const uMesh = upholsteryRef.current;
+    const fMesh = frameRef.current;
+    if (!uMesh || !fMesh) return;
 
     dummy.rotation.order = 'YXZ';
-
     seats3D.forEach((seat, i) => {
       const [x, y, z] = seat.position3D;
       const yaw = seat.yaw || 0;
       const scaleW = seat.isSofa ? 1.32 : 1.0;
-      const armOffset = 0.214 * scaleW;
-      const cosY = Math.cos(yaw);
-      const sinY = Math.sin(yaw);
 
-      const placePart = (mesh, lx, ly, lz, pitch = 0, sx = 1, sy = 1, sz = 1) => {
-        dummy.position.set(
-          x + lx * cosY + lz * sinY,
-          y + ly,
-          z - lx * sinY + lz * cosY
-        );
-        dummy.rotation.set(pitch, yaw, 0);
-        dummy.scale.set(sx, sy, sz);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-      };
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(scaleW, 1, 1);
+      dummy.updateMatrix();
+      uMesh.setMatrixAt(i, dummy.matrix);
+      fMesh.setMatrixAt(i, dummy.matrix);
+    });
 
-      // Sculpted Waterfall Cushion & Dark Molded Seat Pan
-      placePart(cMesh, 0, 0.375, -0.015, 0.045, scaleW, 1, 1);
-      placePart(pMesh, 0, 0.322, 0.005, 0.045, scaleW, 1, 1);
+    uMesh.instanceMatrix.needsUpdate = true;
+    fMesh.instanceMatrix.needsUpdate = true;
+    uMesh.computeBoundingSphere();
+    fMesh.computeBoundingSphere();
+    invalidate();
+  }, [seats3D, dummy, invalidate]);
 
-      // Ergonomic Contoured Velvet Backrest & Satin-Black Molded ABS Rear Shell
-      const backScaleY = seat.isSofa ? 1.06 : 1.0;
-      placePart(bMesh, 0, 0.685, 0.162, 0.16, scaleW, backScaleY, 1);
-      placePart(sMesh, 0, 0.692, 0.205, 0.16, scaleW, backScaleY, 1);
+  // Lightweight color-only update on selection/hover changes
+  useEffect(() => {
+    const uMesh = upholsteryRef.current;
+    if (!uMesh) return;
 
-      // Left & Right Padded Armrests + Dual Steel Floor Stanchion Legs
-      placePart(aL, -armOffset, 0.505, 0.01, 0.02, 1, 1, 1);
-      placePart(aR, armOffset, 0.505, 0.01, 0.02, 1, 1, 1);
-      placePart(lL, -armOffset, 0.25, 0.03, 0, 1, 1, 1);
-      placePart(lR, armOffset, 0.25, 0.03, 0, 1, 1, 1);
-
+    seats3D.forEach((seat, i) => {
       let hex = SEAT_COLORS.available;
       if (seat.effective_status === 'unavailable') hex = SEAT_COLORS.unavailable;
       else if (seat.effective_status === 'booked') hex = SEAT_COLORS.booked;
       else if (selectedSet.has(seat.seat_code)) hex = SEAT_COLORS.selected;
       else if (seat.effective_status === 'reserved') hex = SEAT_COLORS.reserved;
 
-      if (hoveredCode === seat.seat_code && hex === SEAT_COLORS.available) {
+      if (!isAndroid && hoveredCode === seat.seat_code && hex === SEAT_COLORS.available) {
         hex = '#249452';
       }
 
       colorTmp.set(hex);
-      cMesh.setColorAt(i, colorTmp);
-      bMesh.setColorAt(i, colorTmp);
+      uMesh.setColorAt(i, colorTmp);
     });
 
-    [cMesh, pMesh, bMesh, sMesh, aL, aR, lL, lR].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-    });
-    if (cMesh.instanceColor) cMesh.instanceColor.needsUpdate = true;
-    if (bMesh.instanceColor) bMesh.instanceColor.needsUpdate = true;
-  }, [seats3D, selectedSet, hoveredCode, dummy, colorTmp]);
+    if (uMesh.instanceColor) uMesh.instanceColor.needsUpdate = true;
+    invalidate();
+  }, [seats3D, selectedSet, hoveredCode, isAndroid, colorTmp, invalidate]);
 
   const handlePointerClick = (e) => {
     e.stopPropagation();
@@ -845,100 +875,52 @@ function InstancedAuditoriumSeats({
     }
   };
 
-  const handlePointerMove = (e) => {
-    e.stopPropagation();
-    const id = e.instanceId;
-    if (id !== undefined && seats3D[id]) {
-      document.body.style.cursor = 'pointer';
-      onHoverSeat?.(seats3D[id]);
-    }
-  };
+  const handlePointerMove = isAndroid
+    ? undefined
+    : (e) => {
+        e.stopPropagation();
+        const id = e.instanceId;
+        if (id !== undefined && id !== lastHoverId.current && seats3D[id]) {
+          lastHoverId.current = id;
+          document.body.style.cursor = 'pointer';
+          onHoverSeat?.(seats3D[id]);
+        }
+      };
 
-  const handlePointerOut = () => {
-    document.body.style.cursor = 'auto';
-    onHoverSeat?.(null);
-  };
+  const handlePointerOut = isAndroid
+    ? undefined
+    : () => {
+        if (lastHoverId.current !== null) {
+          lastHoverId.current = null;
+          document.body.style.cursor = 'auto';
+          onHoverSeat?.(null);
+        }
+      };
 
   if (!seats3D.length) return null;
 
   return (
     <group>
-      {/* Velvet Sculpted Seat Cushions */}
+      {/* Merged Upholstered Seat Cushion + Ergonomic Backrest (1 Draw Call) */}
       <instancedMesh
-        ref={cushionRef}
-        args={[cushionGeo, null, seats3D.length]}
+        ref={upholsteryRef}
+        args={[upholsteryGeo, null, seats3D.length]}
         onClick={handlePointerClick}
         onPointerMove={handlePointerMove}
         onPointerOut={handlePointerOut}
-        castShadow
-        receiveShadow
       >
-        <meshPhysicalMaterial
+        <meshStandardMaterial
           map={fabricPBR.map}
           bumpMap={fabricPBR.bumpMap}
-          bumpScale={0.022}
-          roughness={0.9}
-          metalness={0.0}
-          sheen={0.55}
-          sheenRoughness={0.78}
-          sheenColor="#ffffff"
+          bumpScale={0.018}
+          roughness={0.82}
+          metalness={0.04}
         />
       </instancedMesh>
 
-      {/* Dark Under-Seat Molded Pans */}
-      <instancedMesh ref={panRef} args={[panGeo, null, seats3D.length]} castShadow>
-        <meshStandardMaterial color="#14151b" roughness={0.48} metalness={0.22} />
-      </instancedMesh>
-
-      {/* Velvet Ergonomic Contoured Backrests */}
-      <instancedMesh
-        ref={backRef}
-        args={[backGeo, null, seats3D.length]}
-        onClick={handlePointerClick}
-        onPointerMove={handlePointerMove}
-        onPointerOut={handlePointerOut}
-        castShadow
-        receiveShadow
-      >
-        <meshPhysicalMaterial
-          map={fabricPBR.map}
-          bumpMap={fabricPBR.bumpMap}
-          bumpScale={0.022}
-          roughness={0.9}
-          metalness={0.0}
-          sheen={0.55}
-          sheenRoughness={0.78}
-          sheenColor="#ffffff"
-        />
-      </instancedMesh>
-
-      {/* Satin-Black ABS Molded Rear Outer Back-Shells */}
-      <instancedMesh
-        ref={shellRef}
-        args={[shellGeo, null, seats3D.length]}
-        onClick={handlePointerClick}
-        onPointerMove={handlePointerMove}
-        onPointerOut={handlePointerOut}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial color="#13141a" roughness={0.36} metalness={0.18} />
-      </instancedMesh>
-
-      {/* Left & Right Matte Armrest Pads */}
-      <instancedMesh ref={armLeftRef} args={[armGeo, null, seats3D.length]} castShadow>
-        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.22} />
-      </instancedMesh>
-      <instancedMesh ref={armRightRef} args={[armGeo, null, seats3D.length]} castShadow>
-        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.22} />
-      </instancedMesh>
-
-      {/* Dual Dark Steel Side Floor Stanchion Legs */}
-      <instancedMesh ref={legLeftRef} args={[legGeo, null, seats3D.length]} castShadow>
-        <meshStandardMaterial color="#20222b" metalness={0.72} roughness={0.34} />
-      </instancedMesh>
-      <instancedMesh ref={legRightRef} args={[legGeo, null, seats3D.length]} castShadow>
-        <meshStandardMaterial color="#20222b" metalness={0.72} roughness={0.34} />
+      {/* Merged Structural ABS Shell + Seat Pan + Armrests + Legs (1 Draw Call) */}
+      <instancedMesh ref={frameRef} args={[frameGeo, null, seats3D.length]}>
+        <meshStandardMaterial vertexColors roughness={0.42} metalness={0.28} />
       </instancedMesh>
 
       {/* Warm Gold Selection Floor Halo Rings */}
@@ -950,7 +932,7 @@ function InstancedAuditoriumSeats({
             position={[s.position3D[0], s.position3D[1] + 0.04, s.position3D[2]]}
             rotation={[-Math.PI / 2, 0, 0]}
           >
-            <ringGeometry args={[0.24, 0.3, 24]} />
+            <ringGeometry args={[0.24, 0.3, 18]} />
             <meshBasicMaterial color="#fde047" />
           </mesh>
         ))}
@@ -965,7 +947,7 @@ function CameraController({
   isAndroid,
 }) {
   const controlsRef = useRef(null);
-  const { camera } = useThree();
+  const { camera, invalidate } = useThree();
   const desiredPos = useRef(new THREE.Vector3(...CAMERA_PRESETS.overview.position));
   const desiredTarget = useRef(new THREE.Vector3(...CAMERA_PRESETS.overview.target));
   const animating = useRef(true);
@@ -984,7 +966,8 @@ function CameraController({
       desiredTarget.current.set(...p.target);
       animating.current = true;
     }
-  }, [presetKey, presetTrigger, viewSeat]);
+    invalidate();
+  }, [presetKey, presetTrigger, viewSeat, invalidate]);
 
   useFrame((_state, delta) => {
     const ctrl = controlsRef.current;
@@ -992,12 +975,13 @@ function CameraController({
 
     if (animating.current) {
       const k = 5.5;
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredPos.current.x, k, delta);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredPos.current.y, k, delta);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredPos.current.z, k, delta);
-      ctrl.target.x = THREE.MathUtils.damp(ctrl.target.x, desiredTarget.current.x, k, delta);
-      ctrl.target.y = THREE.MathUtils.damp(ctrl.target.y, desiredTarget.current.y, k, delta);
-      ctrl.target.z = THREE.MathUtils.damp(ctrl.target.z, desiredTarget.current.z, k, delta);
+      const step = Math.min(delta, 0.05);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredPos.current.x, k, step);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredPos.current.y, k, step);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredPos.current.z, k, step);
+      ctrl.target.x = THREE.MathUtils.damp(ctrl.target.x, desiredTarget.current.x, k, step);
+      ctrl.target.y = THREE.MathUtils.damp(ctrl.target.y, desiredTarget.current.y, k, step);
+      ctrl.target.z = THREE.MathUtils.damp(ctrl.target.z, desiredTarget.current.z, k, step);
 
       if (camera.position.distanceTo(desiredPos.current) < 0.04) {
         camera.position.copy(desiredPos.current);
@@ -1005,6 +989,7 @@ function CameraController({
         animating.current = false;
       }
       ctrl.update();
+      invalidate();
     } else if (!viewSeat) {
       clampCameraToHall(camera.position);
     }
@@ -1055,6 +1040,7 @@ export default function AuditoriumScene3D({
         hoveredCode={hoveredCode}
         onHoverSeat={onHoverSeat}
         onSelectSeat={onSelectSeat}
+        isAndroid={isAndroid}
       />
 
       <CameraController

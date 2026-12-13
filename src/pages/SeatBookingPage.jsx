@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Armchair,
   CheckCircle2,
@@ -22,6 +22,7 @@ import AuditoriumBooking3D from '../components/AuditoriumBooking3D.jsx';
 
 const PENDING_SEAT_KEY = 'rta_pending_seat_booking';
 const HOLDER_ID_KEY = 'rta_seat_holder_id';
+const EMPTY_LIST = [];
 
 function getSeatHolderId() {
   try {
@@ -57,6 +58,9 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
   const [seatData, setSeatData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedCodes, setSelectedCodes] = useState([]);
+  const selectedCodesRef = useRef(selectedCodes);
+  selectedCodesRef.current = selectedCodes;
+  const lastSeatSigRef = useRef('');
   const [holdExpiresAt, setHoldExpiresAt] = useState(null);
   const [notice, setNotice] = useState(null);
 
@@ -76,20 +80,27 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupResults, setLookupResults] = useState(null);
 
-  const loadSeats = async (silent = false) => {
+  const loadSeats = useCallback(async (silent = false) => {
     if (!activeSeason || !isBookingOpen) return;
     if (!silent) setLoading(true);
     try {
       const data = await apiRequest(
         `/api/seasons/${activeSeason.id}/seats?holder_id=${encodeURIComponent(holderId)}`
       );
-      setSeatData(data);
+      const sig =
+        (data?.seats || []).map((s) => `${s.seat_code}:${s.effective_status || s.status}`).join('|') +
+        '::' +
+        JSON.stringify(data?.stage_config || {});
+      if (sig !== lastSeatSigRef.current) {
+        lastSeatSigRef.current = sig;
+        setSeatData(data);
+      }
     } catch (err) {
       if (!silent) setNotice({ type: 'error', text: err.message });
     } finally {
       if (!silent) setLoading(false);
     }
-  };
+  }, [activeSeason?.id, isBookingOpen, holderId]);
 
   useEffect(() => {
     loadSeats();
@@ -169,7 +180,7 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
     [selectedSeats]
   );
 
-  const syncLockServer = async (nextCodes) => {
+  const syncLockServer = useCallback(async (nextCodes) => {
     if (!activeSeason) return;
     try {
       const res = await apiRequest(`/api/seasons/${activeSeason.id}/seats/lock`, {
@@ -181,9 +192,9 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
       setNotice({ type: 'error', text: err.message });
       await loadSeats(true);
     }
-  };
+  }, [activeSeason?.id, holderId, loadSeats]);
 
-  const handleSeatTap = (seat) => {
+  const handleSeatTap = useCallback((seat) => {
     setNotice(null);
     const st = seat.effective_status || seat.status;
     if (st === 'unavailable') {
@@ -208,19 +219,20 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
       return;
     }
 
+    const cur = selectedCodesRef.current;
     let nextCodes = [];
-    if (selectedCodes.includes(seat.seat_code)) {
-      nextCodes = selectedCodes.filter((c) => c !== seat.seat_code);
+    if (cur.includes(seat.seat_code)) {
+      nextCodes = cur.filter((c) => c !== seat.seat_code);
     } else {
-      if (selectedCodes.length >= 10) {
+      if (cur.length >= 10) {
         setNotice({ type: 'error', text: 'Maximum 10 seats can be booked at once.' });
         return;
       }
-      nextCodes = [...selectedCodes, seat.seat_code];
+      nextCodes = [...cur, seat.seat_code];
     }
     setSelectedCodes(nextCodes);
     void syncLockServer(nextCodes);
-  };
+  }, [syncLockServer]);
 
   const handleProceedToQr = (e) => {
     e.preventDefault();
@@ -513,8 +525,8 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
               <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 24 }}>
                 {/* 3D BIJU PATNAIK AUDITORIUM RECONSTRUCTION */}
                 <AuditoriumBooking3D
-                  seats={seatData?.seats || []}
-                  sections={seatData?.sections || []}
+                  seats={seatData?.seats || EMPTY_LIST}
+                  sections={seatData?.sections || EMPTY_LIST}
                   selectedCodes={selectedCodes}
                   stageConfig={seatData?.stage_config || meta?.stage_config}
                   onToggleSeat={handleSeatTap}

@@ -61,7 +61,7 @@ function getStatusDisplay(seat, selectedSet) {
   return { label: 'Available', color: SEAT_COLORS.available };
 }
 
-export default function AuditoriumBooking3D({
+function AuditoriumBooking3D({
   seats = [],
   sections = [],
   selectedCodes = [],
@@ -87,6 +87,33 @@ export default function AuditoriumBooking3D({
     if (!inspectedSeat) return null;
     return seats3D.find((s) => s.seat_code === inspectedSeat.seat_code) || inspectedSeat;
   }, [inspectedSeat, seats3D]);
+
+  const sectionSummaryList = useMemo(() => {
+    if (!sections.length) return [];
+    const stats = new Map();
+    for (const s of seats) {
+      let cur = stats.get(s.section_code);
+      if (!cur) {
+        cur = { total: 0, open: 0 };
+        stats.set(s.section_code, cur);
+      }
+      cur.total += 1;
+      if (s.effective_status === 'available' || s.effective_status === 'held_by_me') cur.open += 1;
+    }
+    return sections.map((sec) => {
+      const c = stats.get(sec.code) || { total: 0, open: 0 };
+      const targetPreset = sec.code.startsWith('BALCONY')
+        ? 'balcony'
+        : sec.code === 'TOP_ARENA' || sec.code === 'ARTISTS_SPECIAL'
+          ? 'top_arena'
+          : sec.code === 'MID_ARENA'
+            ? 'mid_arena'
+            : sec.code.startsWith('SIDE_MEDIA')
+              ? 'side_media'
+              : 'front_vip';
+      return { ...sec, total: c.total, open: c.open, targetPreset };
+    });
+  }, [sections, seats]);
 
   const handleSelectPreset = (key) => {
     setViewSeat(null);
@@ -237,19 +264,19 @@ export default function AuditoriumBooking3D({
             }
           >
             <Canvas
-              shadows
-              dpr={isAndroid ? [1, 1.5] : [1, 2]}
+              frameloop="demand"
+              dpr={isAndroid ? [1, 1.25] : [1, 1.5]}
               gl={{
-                antialias: true,
-                powerPreference: 'default',
+                antialias: !isAndroid,
+                powerPreference: 'high-performance',
                 toneMapping: THREE.ACESFilmicToneMapping,
-                toneMappingExposure: 1.04,
+                toneMappingExposure: 1.06,
               }}
               camera={{
                 position: CAMERA_PRESETS.overview.position,
                 fov: isAndroid ? 58 : 50,
-                near: 0.1,
-                far: 120,
+                near: 0.25,
+                far: 85,
               }}
               style={{ touchAction: 'none' }}
             >
@@ -276,8 +303,7 @@ export default function AuditoriumBooking3D({
             top: 12,
             left: 12,
             pointerEvents: 'none',
-            background: 'rgba(18, 7, 34, 0.84)',
-            backdropFilter: 'blur(10px)',
+            background: 'rgba(18, 7, 34, 0.92)',
             border: '1px solid rgba(247, 210, 119, 0.35)',
             borderRadius: 12,
             padding: '7px 12px',
@@ -326,8 +352,7 @@ export default function AuditoriumBooking3D({
               left: 12,
               right: 12,
               bottom: 12,
-              background: 'rgba(16, 6, 30, 0.92)',
-              backdropFilter: 'blur(14px)',
+              background: 'rgba(16, 6, 30, 0.94)',
               border: '1px solid rgba(247, 210, 119, 0.55)',
               borderRadius: 14,
               padding: '12px 14px',
@@ -437,45 +462,32 @@ export default function AuditoriumBooking3D({
       )}
 
       {/* Quick Section Jump Summary */}
-      {sections.length > 0 && (
+      {sectionSummaryList.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-          {sections.map((sec) => {
-            const secSeats = seats.filter((s) => s.section_code === sec.code);
-            const openCount = secSeats.filter(
-              (s) => s.effective_status === 'available' || s.effective_status === 'held_by_me'
-            ).length;
-            const targetPreset = sec.code.startsWith('BALCONY')
-              ? 'balcony'
-              : sec.code === 'TOP_ARENA' || sec.code === 'ARTISTS_SPECIAL'
-                ? 'top_arena'
-                : sec.code === 'MID_ARENA'
-                  ? 'mid_arena'
-                  : sec.code.startsWith('SIDE_MEDIA')
-                    ? 'side_media'
-                    : 'front_vip';
-            return (
-              <button
-                key={sec.code}
-                type="button"
-                onClick={() => handleSelectPreset(targetPreset)}
-                className="card-soft"
-                style={{
-                  textAlign: 'left',
-                  padding: '9px 11px',
-                  cursor: 'pointer',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  color: 'inherit',
-                }}
-              >
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold-bright)' }}>{sec.label}</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                  ₹{sec.price} · {openCount}/{secSeats.length} open
-                </div>
-              </button>
-            );
-          })}
+          {sectionSummaryList.map((sec) => (
+            <button
+              key={sec.code}
+              type="button"
+              onClick={() => handleSelectPreset(sec.targetPreset)}
+              className="card-soft"
+              style={{
+                textAlign: 'left',
+                padding: '9px 11px',
+                cursor: 'pointer',
+                border: '1px solid rgba(255,255,255,0.08)',
+                color: 'inherit',
+              }}
+            >
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold-bright)' }}>{sec.label}</div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                ₹{sec.price} · {sec.open}/{sec.total} open
+              </div>
+            </button>
+          ))}
         </div>
       )}
     </div>
   );
 }
+
+export default React.memo(AuditoriumBooking3D);
