@@ -666,17 +666,20 @@ app.post('/api/voter/request-otp', sqliteVoterLimiter, async (req, res) => {
   const { code, expiresAt } = createOtp(normalized, 'voter_phone');
   console.log(`[VOTER OTP] Phone: ${normalized} | Code: ${code}`);
   const smsRes = await notifier.notifyVoterOtp(normalized, code);
+  const smsSent = smsRes?.status === 'sent';
 
   res.json({
     ok: true,
     phone: normalized,
     is_existing_voter: Boolean(existing),
     expires_at: expiresAt,
-    sms_dispatched: smsRes?.status === 'sent',
-    demo_otp: DEMO_MODE ? code : undefined,
-    message: DEMO_MODE
-      ? `Verification OTP sent to ${normalized} (Demo Mode OTP: ${code})`
-      : `Verification OTP sent via SMS to ${normalized}.`,
+    sms_dispatched: smsSent,
+    demo_otp: !smsSent && DEMO_MODE ? code : undefined,
+    message: smsSent
+      ? `Verification OTP sent via SMS to ${normalized}.`
+      : DEMO_MODE
+        ? `Verification OTP sent to ${normalized} (Demo Mode OTP: ${code})`
+        : `Verification OTP sent via SMS to ${normalized}.`,
   });
 });
 

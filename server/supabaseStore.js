@@ -893,6 +893,7 @@ export function createSupabaseStore() {
       const { code, expiresAt } = await createOtp(normalized, 'voter_phone');
       console.log(`[SUPABASE VOTER OTP] Phone: ${normalized} | Code: ${code}`);
       const smsRes = await notifier.notifyVoterOtp(normalized, code);
+      const smsSent = smsRes?.status === 'sent';
       return {
         status: 200,
         data: {
@@ -900,9 +901,9 @@ export function createSupabaseStore() {
           phone: normalized,
           is_existing_voter: Boolean(existing),
           expires_at: expiresAt,
-          sms_dispatched: smsRes?.status === 'sent',
+          sms_dispatched: smsSent,
           auth_provider: 'supabase_db_mobile_otp',
-          demo_otp: DEMO_MODE ? code : undefined,
+          demo_otp: !smsSent && DEMO_MODE ? code : undefined,
         },
       };
     },
