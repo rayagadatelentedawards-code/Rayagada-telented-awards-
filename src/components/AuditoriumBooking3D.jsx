@@ -238,6 +238,7 @@ export default function AuditoriumBooking3D({
             <Canvas
               shadows
               dpr={isAndroid ? [1, 1.5] : [1, 2]}
+              gl={{ antialias: true, powerPreference: 'default' }}
               camera={{
                 position: CAMERA_PRESETS.overview.position,
                 fov: isAndroid ? 58 : 50,

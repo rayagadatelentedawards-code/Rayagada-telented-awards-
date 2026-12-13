@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rta-pwa-v4';
+const CACHE_NAME = 'rta-pwa-v5';
 const CORE_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -42,23 +42,42 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/download-apk' || url.pathname.endsWith('.apk')) return;
 
-  // Instant Stale-While-Revalidate for navigation & static assets so the PWA/APK opens directly
+  // Network-First for HTML navigation so newly deployed features (like 3D Auditorium) appear immediately,
+  // with fast fallback to cached shell if offline or server is waking up.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      caches.match('/').then((cached) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        return fetch(request, { cache: 'no-store', signal: controller.signal })
+          .then(async (res) => {
+            clearTimeout(timer);
+            if (res && res.status === 200 && (await isRealAppHtml(res))) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put('/', copy)).catch(() => {});
+              return res;
+            }
+            return cached || res;
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            return cached || fetch(request);
+          });
+      })
+    );
+    return;
+  }
+
+  // Immutable hashed assets (/assets/index-*.js) & static files
   event.respondWith(
-    caches.match(request.mode === 'navigate' ? '/' : request).then((cached) => {
+    caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
-        .then(async (res) => {
+        .then((res) => {
           if (res && res.status === 200) {
-            if (request.mode === 'navigate') {
-              if (await isRealAppHtml(res)) {
-                const copy = res.clone();
-                caches.open(CACHE_NAME).then((c) => c.put('/', copy)).catch(() => {});
-              }
-            } else {
-              const ct = res.headers.get('content-type') || '';
-              if (!ct.includes('text/html')) {
-                const copy = res.clone();
-                caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => {});
-              }
+            const ct = res.headers.get('content-type') || '';
+            if (!ct.includes('text/html')) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => {});
             }
           }
           return res;
