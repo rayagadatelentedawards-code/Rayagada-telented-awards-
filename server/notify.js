@@ -549,9 +549,9 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
           ok = false;
           errMsg = queued?.message || queued?.error || `HTTP ${res.status}`;
         } else if (queued?.id) {
-          // Wait briefly and verify SMSGate's real phone delivery status (never leave OTP users stranded if device is offline or lacks SEND_SMS permission)
+          // Poll SMSGate briefly so fast phones confirm Delivered/Sent (~2.5-4s) and real phone errors (e.g. SEND_SMS missing) fail immediately
           let finalState = queued.state || 'Pending';
-          for (const waitMs of [1000, 1000, 1200]) {
+          for (const waitMs of [1200, 1200, 1200, 1200, 1500]) {
             await new Promise((r) => setTimeout(r, waitMs));
             const checkRes = await fetch(`${targetUrl}/${encodeURIComponent(queued.id)}`, {
               headers: { Authorization: `Basic ${basicAuth}` },
@@ -572,8 +572,8 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
             }
           }
           if (finalState === 'Pending') {
-            ok = false;
-            errMsg = 'SMSGate phone did not pick up SMS yet (check SMS Gateway app & SEND_SMS permission)';
+            // Accepted and still queued in SMSGate without failure: let OTP UI open cleanly
+            ok = true;
           }
         } else {
           ok = true;
