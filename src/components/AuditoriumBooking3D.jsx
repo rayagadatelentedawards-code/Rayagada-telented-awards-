@@ -1,4 +1,5 @@
 import React, { Component, Suspense, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import {
   Camera,
@@ -238,7 +239,12 @@ export default function AuditoriumBooking3D({
             <Canvas
               shadows
               dpr={isAndroid ? [1, 1.5] : [1, 2]}
-              gl={{ antialias: true, powerPreference: 'default' }}
+              gl={{
+                antialias: true,
+                powerPreference: 'default',
+                toneMapping: THREE.ACESFilmicToneMapping,
+                toneMappingExposure: 1.04,
+              }}
               camera={{
                 position: CAMERA_PRESETS.overview.position,
                 fov: isAndroid ? 58 : 50,

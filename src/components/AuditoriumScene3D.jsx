@@ -1,101 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import {
   CAMERA_PRESETS,
   SEAT_COLORS,
   clampCameraToHall,
 } from '../lib/auditorium3DLayout.js';
-
-function createWoodPanelTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#c89b66';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let x = 0; x < 512; x += 24) {
-    ctx.fillStyle = x % 48 === 0 ? '#be8f59' : '#cea36f';
-    ctx.fillRect(x, 0, 22, 512);
-    ctx.fillStyle = 'rgba(78, 48, 20, 0.22)';
-    ctx.fillRect(x + 21, 0, 3, 512);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 1.5);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createCeilingGridTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#eef1f4';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = '#cbd2da';
-  ctx.lineWidth = 3;
-  const step = 64;
-  for (let i = 0; i <= 512; i += step) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 512);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(512, i);
-    ctx.stroke();
-  }
-  // Recessed warm LED ceiling fixtures on alternating tiles
-  for (let gx = 32; gx < 512; gx += 128) {
-    for (let gy = 32; gy < 512; gy += 128) {
-      const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, 18);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.5, '#fff6d8');
-      grad.addColorStop(1, 'rgba(255, 240, 200, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(gx, gy, 18, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 6);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createMarbleFloorTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#dfd5c8';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = 'rgba(130, 114, 96, 0.28)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i <= 512; i += 64) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 512);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(512, i);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 8);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+import {
+  createAcousticWoodPBR,
+  createCreamPlasterPBR,
+  createMarbleFloorPBR,
+  createVelvetCarpetPBR,
+  createSeatFabricPBR,
+  createAcousticCeilingPBR,
+} from '../lib/auditoriumTextures.js';
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -119,80 +38,89 @@ function createDynamicLedTexture(stageConfig) {
 
   const preset = stageConfig?.event_preset || 'awards';
   const paletteMap = {
-    awards: ['#240a42', '#5b1b7c', '#f7d277'],
-    dance: ['#14083a', '#4c1d95', '#f472b6'],
-    singing: ['#0b163c', '#1d4ed8', '#38bdf8'],
-    cultural: ['#38101c', '#7c2d12', '#fbbf24'],
-    college: ['#11253a', '#1e40af', '#fde047'],
-    ceremony: ['#2a0b38', '#6b21a8', '#f7d277'],
-    public: ['#1c2838', '#0f4c5c', '#fcd34d'],
+    awards: ['#1a0730', '#481466', '#e6b85c'],
+    dance: ['#12062e', '#3e1678', '#ec4899'],
+    singing: ['#091334', '#1a3f9e', '#38bdf8'],
+    cultural: ['#2f0d16', '#69240f', '#f59e0b'],
+    college: ['#0e1f33', '#1a368a', '#facc15'],
+    ceremony: ['#20092d', '#581c87', '#e6b85c'],
+    public: ['#162230', '#0c3f4d', '#facc15'],
   };
   const [c1, c2, accent] = paletteMap[preset] || paletteMap.awards;
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 512);
   grad.addColorStop(0, c1);
-  grad.addColorStop(0.55, c2);
+  grad.addColorStop(0.52, c2);
   grad.addColorStop(1, c1);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // Subtle geometric stage beams
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-  ctx.beginPath();
-  ctx.moveTo(120, 512);
-  ctx.lineTo(390, 0);
-  ctx.lineTo(480, 0);
-  ctx.lineTo(250, 512);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(900, 512);
-  ctx.lineTo(630, 0);
-  ctx.lineTo(540, 0);
-  ctx.lineTo(770, 512);
-  ctx.fill();
+  // Subtle LED pixel matrix scanlines for realism
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  for (let y = 0; y < 512; y += 4) {
+    ctx.fillRect(0, y, 1024, 1);
+  }
 
-  // Outer gold frame
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 8;
-  drawRoundedRect(ctx, 24, 24, 976, 464, 24);
+  ctx.lineWidth = 6;
+  drawRoundedRect(ctx, 26, 26, 972, 460, 20);
   ctx.stroke();
 
-  // Top organizer pill
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  drawRoundedRect(ctx, 220, 56, 584, 48, 24);
+  drawRoundedRect(ctx, 232, 58, 560, 44, 22);
   ctx.fill();
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.5;
   ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.fillStyle = accent;
-  ctx.font = 'bold 20px sans-serif';
+  ctx.font = 'bold 18px sans-serif';
   ctx.fillText('MAA MAJHIGARIANI ENTERTAINMENT TRUST PRESENTS', 512, 87);
 
-  // Title
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 48px Georgia, serif';
-  const title = (stageConfig?.event_title || 'RAYAGADA TALENTED AWARDS').slice(0, 44);
-  ctx.fillText(title, 512, 225, 920);
+  ctx.font = 'bold 46px Georgia, serif';
+  ctx.fillText((stageConfig?.event_title || 'RAYAGADA TALENTED AWARDS').slice(0, 44), 512, 224, 910);
 
-  // Subtitle
-  ctx.fillStyle = '#ede3f7';
-  ctx.font = '24px sans-serif';
-  const sub = (stageConfig?.event_subtitle || 'Biju Patnaik Auditorium, Rayagada, Odisha').slice(0, 68);
-  ctx.fillText(sub, 512, 295, 900);
+  ctx.fillStyle = '#e2d7f0';
+  ctx.font = '23px sans-serif';
+  ctx.fillText((stageConfig?.event_subtitle || 'Biju Patnaik Auditorium, Rayagada, Odisha').slice(0, 68), 512, 294, 890);
 
-  // Date & status badge
   ctx.fillStyle = accent;
-  drawRoundedRect(ctx, 312, 355, 400, 58, 29);
+  drawRoundedRect(ctx, 322, 355, 380, 54, 27);
   ctx.fill();
-  ctx.fillStyle = '#19062a';
-  ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(stageConfig?.event_date_label || 'LIVE STAGE EVENT', 512, 392);
+  ctx.fillStyle = '#180726';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText(stageConfig?.event_date_label || 'LIVE STAGE EVENT', 512, 390);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function createRoundedBoxGeo(width, height, depth, radius = 0.03) {
+  const shape = new THREE.Shape();
+  const hw = width / 2 - radius;
+  const hh = height / 2 - radius;
+  shape.moveTo(-hw, -hh - radius);
+  shape.lineTo(hw, -hh - radius);
+  shape.quadraticCurveTo(hw + radius, -hh - radius, hw + radius, -hh);
+  shape.lineTo(hw + radius, hh);
+  shape.quadraticCurveTo(hw + radius, hh + radius, hw, hh + radius);
+  shape.lineTo(-hw, hh + radius);
+  shape.quadraticCurveTo(-hw - radius, hh + radius, -hw - radius, hh);
+  shape.lineTo(-hw - radius, -hh);
+  shape.quadraticCurveTo(-hw - radius, -hh - radius, -hw, -hh - radius);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.02, depth - radius * 2),
+    bevelEnabled: true,
+    bevelThickness: radius,
+    bevelSize: radius,
+    bevelSegments: 3,
+  });
+  geo.center();
+  return geo;
 }
 
 function StageLedScreen({ stageConfig, accentColor }) {
@@ -236,27 +164,61 @@ function StageLedScreen({ stageConfig, accentColor }) {
   const activeTex = posterTex || fallbackTex;
 
   return (
-    <group position={[0, 4.15, -19.2]}>
-      {/* LED Outer Metal Cabinet */}
+    <group position={[0, 4.15, -19.22]}>
+      {/* Recessed Dark Steel Truss Frame */}
       <mesh position={[0, 0, -0.09]}>
-        <boxGeometry args={[8.1, 4.35, 0.16]} />
-        <meshStandardMaterial color="#18181f" metalness={0.55} roughness={0.4} />
+        <boxGeometry args={[8.2, 4.42, 0.16]} />
+        <meshStandardMaterial color="#181920" metalness={0.68} roughness={0.34} />
       </mesh>
-      {/* LED Accent Glow Frame */}
       <mesh position={[0, 0, -0.02]}>
-        <boxGeometry args={[7.86, 4.12, 0.05]} />
-        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={0.45} />
+        <boxGeometry args={[7.9, 4.14, 0.04]} />
+        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={0.28} metalness={0.4} roughness={0.3} />
       </mesh>
-      {/* LED Video Wall Surface */}
       <mesh position={[0, 0, 0.02]}>
-        <planeGeometry args={[7.6, 3.88]} />
+        <planeGeometry args={[7.64, 3.9]} />
         <meshStandardMaterial
           map={activeTex}
           emissive="#ffffff"
           emissiveMap={activeTex}
-          emissiveIntensity={0.55}
-          roughness={0.28}
+          emissiveIntensity={0.42}
+          roughness={0.35}
         />
+      </mesh>
+    </group>
+  );
+}
+
+function FramedWallWindow({ position, rotY = 0, width = 1.75, height = 2.45, tint = '#1c3b63' }) {
+  return (
+    <group position={position} rotation={[0, rotY, 0]}>
+      {/* Dark Powder-Coated Aluminum Outer Frame */}
+      <mesh position={[0, 0, 0.01]}>
+        <boxGeometry args={[width + 0.14, height + 0.14, 0.08]} />
+        <meshStandardMaterial color="#1e242d" metalness={0.65} roughness={0.32} />
+      </mesh>
+      {/* Reflective Tinted Glass Pane */}
+      <mesh position={[0, 0, 0.055]}>
+        <planeGeometry args={[width, height]} />
+        <meshStandardMaterial
+          color={tint}
+          emissive="#0f294a"
+          emissiveIntensity={0.18}
+          metalness={0.78}
+          roughness={0.12}
+        />
+      </mesh>
+      {/* Horizontal & Vertical Mullion Bars */}
+      <mesh position={[0, 0, 0.065]}>
+        <boxGeometry args={[width + 0.02, 0.045, 0.03]} />
+        <meshStandardMaterial color="#1c222b" metalness={0.6} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, height * 0.25, 0.065]}>
+        <boxGeometry args={[width + 0.02, 0.035, 0.025]} />
+        <meshStandardMaterial color="#1c222b" metalness={0.6} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0, 0.065]}>
+        <boxGeometry args={[0.045, height + 0.02, 0.03]} />
+        <meshStandardMaterial color="#1c222b" metalness={0.6} roughness={0.35} />
       </mesh>
     </group>
   );
@@ -264,14 +226,20 @@ function StageLedScreen({ stageConfig, accentColor }) {
 
 function WallSpeaker({ position, rotY = 0 }) {
   return (
-    <group position={position} rotation={[0.25, rotY, 0]}>
+    <group position={position} rotation={[0.26, rotY, 0]}>
       <mesh castShadow>
-        <boxGeometry args={[0.42, 0.64, 0.36]} />
-        <meshStandardMaterial color="#18181c" roughness={0.55} metalness={0.2} />
+        <boxGeometry args={[0.42, 0.66, 0.36]} />
+        <meshStandardMaterial color="#16171c" roughness={0.48} metalness={0.28} />
       </mesh>
-      <mesh position={[0, 0, 0.19]}>
-        <planeGeometry args={[0.35, 0.54]} />
-        <meshStandardMaterial color="#27272f" roughness={0.7} />
+      {/* Front Acoustic Grille */}
+      <mesh position={[0, 0, 0.188]}>
+        <boxGeometry args={[0.36, 0.56, 0.02]} />
+        <meshStandardMaterial color="#272932" metalness={0.55} roughness={0.55} />
+      </mesh>
+      {/* Wall Mounting Bracket */}
+      <mesh position={[0, 0.12, -0.22]}>
+        <boxGeometry args={[0.12, 0.28, 0.12]} />
+        <meshStandardMaterial color="#333640" metalness={0.7} roughness={0.3} />
       </mesh>
     </group>
   );
@@ -280,139 +248,155 @@ function WallSpeaker({ position, rotY = 0 }) {
 function WallFan({ position, rotY = 0 }) {
   const bladesRef = useRef(null);
   useFrame((_state, delta) => {
-    if (bladesRef.current) bladesRef.current.rotation.z += delta * 5.2;
+    if (bladesRef.current) bladesRef.current.rotation.z += delta * 5.0;
   });
   return (
     <group position={position} rotation={[0.18, rotY, 0]}>
       <mesh>
-        <cylinderGeometry args={[0.04, 0.05, 0.25]} />
-        <meshStandardMaterial color="#52525b" metalness={0.6} roughness={0.35} />
+        <cylinderGeometry args={[0.035, 0.045, 0.24]} />
+        <meshStandardMaterial color="#3f434d" metalness={0.7} roughness={0.3} />
       </mesh>
       <mesh position={[0, 0.08, 0.14]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.24, 0.015, 8, 24]} />
-        <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.3} />
+        <torusGeometry args={[0.24, 0.012, 10, 28]} />
+        <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.25} />
       </mesh>
       <group ref={bladesRef} position={[0, 0.08, 0.14]}>
         <mesh>
-          <boxGeometry args={[0.42, 0.06, 0.01]} />
-          <meshStandardMaterial color="#cbd5e1" />
+          <boxGeometry args={[0.41, 0.055, 0.008]} />
+          <meshStandardMaterial color="#d1d5db" metalness={0.35} roughness={0.4} />
         </mesh>
         <mesh rotation={[0, 0, Math.PI / 2]}>
-          <boxGeometry args={[0.42, 0.06, 0.01]} />
-          <meshStandardMaterial color="#cbd5e1" />
+          <boxGeometry args={[0.41, 0.055, 0.008]} />
+          <meshStandardMaterial color="#d1d5db" metalness={0.35} roughness={0.4} />
         </mesh>
       </group>
     </group>
   );
 }
 
-function StageDecorations({ accentColor, carpetColor }) {
+function StageDecorations({ accentColor, carpetColor, carpetPBR, woodPBR }) {
   return (
     <group>
-      {/* Red Carpet Center Stage Surface */}
-      <mesh position={[0, 1.16, -16.8]} receiveShadow>
-        <boxGeometry args={[21.2, 0.03, 6.2]} />
-        <meshStandardMaterial color={carpetColor} roughness={0.88} />
+      {/* Textured Velvet Carpet Center Stage Surface */}
+      <mesh position={[0, 1.165, -16.8]} receiveShadow>
+        <boxGeometry args={[21.4, 0.03, 6.25]} />
+        <meshStandardMaterial
+          map={carpetPBR.map}
+          bumpMap={carpetPBR.bumpMap}
+          bumpScale={0.018}
+          color={carpetColor}
+          roughness={0.92}
+        />
+      </mesh>
+
+      {/* Subtle Gold Carpet Edge Trim Along Stage Front Lip */}
+      <mesh position={[0, 1.18, -13.68]}>
+        <boxGeometry args={[21.4, 0.02, 0.08]} />
+        <meshStandardMaterial color={accentColor} metalness={0.45} roughness={0.35} />
       </mesh>
 
       {/* Floral Garland Along Front Stage Lip */}
-      {Array.from({ length: 24 }).map((_, idx) => {
-        const gx = -9.4 + idx * 0.81;
+      {Array.from({ length: 28 }).map((_, idx) => {
+        const gx = -9.6 + idx * 0.71;
         return (
           <mesh key={idx} position={[gx, 1.24, -13.68]}>
-            <sphereGeometry args={[0.14, 10, 10]} />
-            <meshStandardMaterial color={idx % 2 === 0 ? accentColor : '#f97316'} roughness={0.6} />
+            <sphereGeometry args={[0.11, 10, 10]} />
+            <meshStandardMaterial color={idx % 2 === 0 ? accentColor : '#d97706'} roughness={0.78} />
           </mesh>
         );
       })}
 
-      {/* 4 Stage Floor Monitor Wedge Speakers (matching photos) */}
+      {/* 4 Stage Floor Monitor Wedge Speakers */}
       {[-5.5, -1.9, 1.9, 5.5].map((mx, i) => (
-        <mesh key={i} position={[mx, 1.32, -14.2]} rotation={[0.45, 0, 0]} castShadow>
-          <boxGeometry args={[0.72, 0.34, 0.48]} />
-          <meshStandardMaterial color="#16161b" roughness={0.5} metalness={0.25} />
-        </mesh>
+        <group key={i} position={[mx, 1.31, -14.2]} rotation={[0.42, 0, 0]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.72, 0.3, 0.46]} />
+            <meshStandardMaterial color="#18191f" roughness={0.55} metalness={0.25} />
+          </mesh>
+          <mesh position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.64, 0.36]} />
+            <meshStandardMaterial color="#272930" metalness={0.5} roughness={0.6} />
+          </mesh>
+        </group>
       ))}
 
       {/* Wooden Speaker Podium on Stage Right */}
       <group position={[6.8, 1.16, -15.0]}>
         <mesh position={[0, 0.62, 0]} castShadow>
           <boxGeometry args={[0.68, 1.24, 0.56]} />
-          <meshStandardMaterial color="#8b5a2b" roughness={0.55} />
+          <meshStandardMaterial map={woodPBR.map} bumpMap={woodPBR.bumpMap} bumpScale={0.02} roughness={0.5} />
         </mesh>
         <mesh position={[0, 1.28, 0.05]} rotation={[-0.2, 0, 0]}>
           <boxGeometry args={[0.76, 0.06, 0.62]} />
-          <meshStandardMaterial color="#a16227" roughness={0.45} />
+          <meshStandardMaterial color="#784b22" roughness={0.42} />
         </mesh>
-        {/* Podium Floral Garland */}
         <mesh position={[0, 0.92, 0.3]}>
-          <boxGeometry args={[0.64, 0.14, 0.08]} />
-          <meshStandardMaterial color={accentColor} roughness={0.6} />
+          <boxGeometry args={[0.64, 0.12, 0.07]} />
+          <meshStandardMaterial color={accentColor} roughness={0.72} />
         </mesh>
-        {/* Podium Mic Gooseneck */}
         <mesh position={[0, 1.44, 0.02]}>
-          <cylinderGeometry args={[0.015, 0.015, 0.3]} />
-          <meshStandardMaterial color="#1e1e24" metalness={0.7} />
+          <cylinderGeometry args={[0.012, 0.012, 0.3]} />
+          <meshStandardMaterial color="#27272a" metalness={0.8} roughness={0.25} />
         </mesh>
       </group>
 
       {/* Center Performance Mic Stand */}
       <group position={[0, 1.16, -15.4]}>
-        <mesh position={[0, 0.03, 0]}>
-          <cylinderGeometry args={[0.18, 0.2, 0.05]} />
-          <meshStandardMaterial color="#18181c" metalness={0.6} />
+        <mesh position={[0, 0.025, 0]}>
+          <cylinderGeometry args={[0.16, 0.18, 0.04]} />
+          <meshStandardMaterial color="#18181c" metalness={0.7} roughness={0.3} />
         </mesh>
         <mesh position={[0, 0.78, 0]}>
-          <cylinderGeometry args={[0.018, 0.022, 1.5]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.8} roughness={0.25} />
+          <cylinderGeometry args={[0.014, 0.018, 1.5]} />
+          <meshStandardMaterial color="#d4d4d8" metalness={0.88} roughness={0.18} />
         </mesh>
         <mesh position={[0, 1.54, 0]}>
-          <sphereGeometry args={[0.045, 10, 10]} />
-          <meshStandardMaterial color="#27272a" metalness={0.7} />
+          <sphereGeometry args={[0.038, 12, 12]} />
+          <meshStandardMaterial color="#27272a" metalness={0.75} roughness={0.3} />
         </mesh>
       </group>
 
-      {/* Main Front PA Speaker Stacks (Left & Right stage corners) */}
+      {/* Main Front PA Speaker Stacks */}
       {[-9.8, 9.8].map((sx, idx) => (
         <group key={idx} position={[sx, 1.16, -15.2]}>
           <mesh position={[0, 0.75, 0]} castShadow>
             <boxGeometry args={[0.92, 1.5, 0.75]} />
-            <meshStandardMaterial color="#15151a" roughness={0.55} />
+            <meshStandardMaterial color="#16171c" roughness={0.55} metalness={0.25} />
           </mesh>
           <mesh position={[0, 1.95, 0]} castShadow>
             <boxGeometry args={[0.8, 0.85, 0.65]} />
-            <meshStandardMaterial color="#1d1d24" roughness={0.5} />
+            <meshStandardMaterial color="#1e2028" roughness={0.5} metalness={0.3} />
           </mesh>
         </group>
       ))}
 
       {/* Decorative Side Event Standees Flanking LED Wall */}
-      {[-5.1, -4.3, 4.3, 5.1].map((bx, i) => (
+      {[-5.1, -4.35, 4.35, 5.1].map((bx, i) => (
         <mesh key={i} position={[bx, 2.3, -18.5]} castShadow>
-          <boxGeometry args={[0.68, 2.25, 0.08]} />
+          <boxGeometry args={[0.66, 2.25, 0.06]} />
           <meshStandardMaterial
-            color={i % 2 === 0 ? accentColor : '#7c3aed'}
+            color={i % 2 === 0 ? accentColor : '#6d28d9'}
             emissive={accentColor}
-            emissiveIntensity={0.2}
-            roughness={0.4}
+            emissiveIntensity={0.14}
+            roughness={0.45}
           />
         </mesh>
       ))}
 
-      {/* Front VIP Guest Tables with White Tablecloths (foreground reference photo) */}
+      {/* Front VIP Guest Tables with White Tablecloths */}
       {[-2.8, 0, 2.8].map((tx, i) => (
         <group key={i} position={[tx, 0.0, -13.0]}>
-          <mesh position={[0, 0.42, 0]} castShadow>
+          <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
             <boxGeometry args={[1.45, 0.84, 0.62]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.85} />
+            <meshStandardMaterial color="#e8eaed" roughness={0.85} />
           </mesh>
           <mesh position={[-0.3, 0.92, 0]}>
-            <cylinderGeometry args={[0.04, 0.04, 0.16]} />
-            <meshStandardMaterial color="#38bdf8" transparent opacity={0.75} />
+            <cylinderGeometry args={[0.036, 0.036, 0.16]} />
+            <meshStandardMaterial color="#7dd3fc" transparent opacity={0.65} roughness={0.1} metalness={0.2} />
           </mesh>
           <mesh position={[0.3, 0.92, 0]}>
-            <cylinderGeometry args={[0.04, 0.04, 0.16]} />
-            <meshStandardMaterial color="#38bdf8" transparent opacity={0.75} />
+            <cylinderGeometry args={[0.036, 0.036, 0.16]} />
+            <meshStandardMaterial color="#7dd3fc" transparent opacity={0.65} roughness={0.1} metalness={0.2} />
           </mesh>
         </group>
       ))}
@@ -421,69 +405,101 @@ function StageDecorations({ accentColor, carpetColor }) {
 }
 
 function BijuPatnaikArchitecture({ stageConfig }) {
-  const woodTex = useMemo(() => createWoodPanelTexture(), []);
-  const ceilingTex = useMemo(() => createCeilingGridTexture(), []);
-  const floorTex = useMemo(() => createMarbleFloorTexture(), []);
+  const woodPBR = useMemo(() => createAcousticWoodPBR(), []);
+  const plasterPBR = useMemo(() => createCreamPlasterPBR(), []);
+  const floorPBR = useMemo(() => createMarbleFloorPBR(), []);
+  const carpetPBR = useMemo(() => createVelvetCarpetPBR(), []);
+  const ceilingPBR = useMemo(() => createAcousticCeilingPBR(), []);
 
   const themePalette = {
-    royal_gold: { accent: '#f7d277', carpet: '#991b2b' },
-    neon_purple: { accent: '#c084fc', carpet: '#7f1d32' },
-    crimson_classic: { accent: '#ef4444', carpet: '#991b1b' },
-    tribal_heritage: { accent: '#f59e0b', carpet: '#881337' },
-  }[stageConfig?.decoration_theme || 'royal_gold'] || { accent: '#f7d277', carpet: '#991b2b' };
+    royal_gold: { accent: '#e6b85c', carpet: '#881322' },
+    neon_purple: { accent: '#c084fc', carpet: '#701a32' },
+    crimson_classic: { accent: '#dc2626', carpet: '#881322' },
+    tribal_heritage: { accent: '#d97706', carpet: '#7c1229' },
+  }[stageConfig?.decoration_theme || 'royal_gold'] || { accent: '#e6b85c', carpet: '#881322' };
 
   const mood = stageConfig?.lighting_mood || 'awards_night';
-  const ambientIntensity = mood === 'daylight' ? 1.15 : mood === 'warm_hall' ? 0.95 : mood === 'concert' ? 0.55 : 0.78;
-  const ceilingLightIntensity = mood === 'daylight' ? 2.2 : mood === 'warm_hall' ? 1.7 : mood === 'concert' ? 0.85 : 1.35;
-  const spotColor = mood === 'concert' ? '#d8b4fe' : '#fff3d6';
+  const ambientIntensity = mood === 'daylight' ? 0.62 : mood === 'warm_hall' ? 0.48 : mood === 'concert' ? 0.28 : 0.38;
+  const keyIntensity = mood === 'daylight' ? 1.55 : mood === 'warm_hall' ? 1.3 : mood === 'concert' ? 0.85 : 1.15;
+  const spotColor = mood === 'concert' ? '#d8b4fe' : '#fff0d4';
 
   return (
     <group>
-      {/* Architectural & Event Lighting */}
-      <ambientLight intensity={ambientIntensity} color="#fff7eb" />
-      <directionalLight position={[4, 10, 6]} intensity={ceilingLightIntensity * 0.55} color="#fff3dc" castShadow />
-      <pointLight position={[0, 9.6, 2]} intensity={ceilingLightIntensity * 18} distance={28} color="#fff1d6" />
-      <pointLight position={[0, 9.6, -11]} intensity={ceilingLightIntensity * 22} distance={28} color={spotColor} />
-      <pointLight position={[-6, 6.2, -14]} intensity={14} distance={18} color={themePalette.accent} />
-      <pointLight position={[6, 6.2, -14]} intensity={14} distance={18} color={themePalette.accent} />
-      <pointLight position={[0, 8.6, 12.2]} intensity={ceilingLightIntensity * 14} distance={20} color="#fff3db" />
+      {/* Local Procedural Reflections (zero external HDR CDN requests) */}
+      <Environment resolution={256} frames={1} environmentIntensity={0.42}>
+        <Lightformer form="rect" intensity={2.2} color="#fff5e0" scale={[18, 28, 1]} position={[0, 10, -2]} rotation={[Math.PI / 2, 0, 0]} />
+        <Lightformer form="rect" intensity={0.9} color="#ffe3ba" scale={[28, 5, 1]} position={[-11, 5, -2]} rotation={[0, Math.PI / 2, 0]} />
+        <Lightformer form="rect" intensity={0.9} color="#ffe3ba" scale={[28, 5, 1]} position={[11, 5, -2]} rotation={[0, -Math.PI / 2, 0]} />
+        <Lightformer form="rect" intensity={0.8} color="#93c5fd" scale={[8, 4, 1]} position={[0, 4, -18]} />
+      </Environment>
 
-      {/* Main Cream Marble Hall Floor */}
+      {/* Architectural Hemisphere & Realistic Three-Point Hall Illumination */}
+      <hemisphereLight args={['#fff5e4', '#5c4b3b', ambientIntensity]} />
+      <directionalLight
+        position={[4.5, 10.2, 5.5]}
+        intensity={keyIntensity}
+        color="#fff3dc"
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0005}
+      />
+      <pointLight position={[0, 9.5, 2]} intensity={keyIntensity * 14} distance={26} decay={1.6} color="#fff1d6" />
+      <pointLight position={[0, 9.4, -11]} intensity={keyIntensity * 18} distance={28} decay={1.6} color={spotColor} />
+      <pointLight position={[-6, 6.2, -14]} intensity={11} distance={18} decay={1.7} color={themePalette.accent} />
+      <pointLight position={[6, 6.2, -14]} intensity={11} distance={18} decay={1.7} color={themePalette.accent} />
+      <pointLight position={[0, 8.6, 12.2]} intensity={keyIntensity * 11} distance={20} decay={1.6} color="#fff3db" />
+      {/* Balcony Underside Soffit Downlights */}
+      {[-7.5, -2.5, 2.5, 7.5].map((lx, idx) => (
+        <pointLight key={idx} position={[lx, 3.4, 10.6]} intensity={2.4} distance={7.5} decay={2} color="#ffdfad" />
+      ))}
+
+      {/* Polished Vitrified Cream Marble Hall Floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -2]} receiveShadow>
         <planeGeometry args={[24.2, 36.8]} />
-        <meshStandardMaterial map={floorTex} roughness={0.35} />
+        <meshStandardMaterial
+          map={floorPBR.map}
+          roughnessMap={floorPBR.roughnessMap}
+          roughness={0.82}
+          metalness={0.04}
+        />
       </mesh>
 
-      {/* Main Audience Stepped Tier Platforms (Lower -> Mid Arena -> Top Arena -> Artists Terraces) */}
+      {/* Main Audience Stepped Concrete Tier Platforms (Plaster/Marble Textured) */}
       <mesh position={[0, 0.35, 2.2]} receiveShadow>
         <boxGeometry args={[21.4, 0.7, 13.8]} />
-        <meshStandardMaterial color="#cfc4b4" roughness={0.6} />
+        <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.01} color="#cfc4b6" roughness={0.78} />
       </mesh>
       <mesh position={[0, 0.9, 6.0]} receiveShadow>
         <boxGeometry args={[21.4, 1.8, 7.6]} />
-        <meshStandardMaterial color="#c9bdac" roughness={0.6} />
+        <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.01} color="#c7bcad" roughness={0.8} />
       </mesh>
-      {/* Front Stage Apron Slab */}
+
+      {/* Front Stage Apron Slab & Dark Skirting Trim */}
       <mesh position={[0, 0.58, -16.8]} receiveShadow>
         <boxGeometry args={[23.8, 1.16, 6.6]} />
-        <meshStandardMaterial color="#e5ded4" roughness={0.4} />
+        <meshStandardMaterial map={floorPBR.map} roughnessMap={floorPBR.roughnessMap} roughness={0.65} color="#ebe4d9" />
       </mesh>
-      {/* Front Center & Side Stage Stairs */}
+      <mesh position={[0, 0.08, -13.48]}>
+        <boxGeometry args={[23.8, 0.16, 0.08]} />
+        <meshStandardMaterial color="#332b24" roughness={0.6} />
+      </mesh>
+
+      {/* Front Center & Side Stage Stairs + Stainless Handrails */}
       {[-1.5, 0, 1.5].map((sx, i) => (
         <mesh key={i} position={[sx, 0.55 - i * 0.16, -13.2 - i * 0.25]}>
           <boxGeometry args={[4.4, 0.28, 0.5]} />
-          <meshStandardMaterial color="#e7e0d6" roughness={0.45} />
+          <meshStandardMaterial map={floorPBR.map} color="#e5ded4" roughness={0.55} />
         </mesh>
       ))}
       {[-10.6, 10.6].map((rx, idx) => (
         <group key={idx} position={[rx, 0.58, -13.1]}>
-          <mesh position={[0, 0, 0]}>
+          <mesh>
             <boxGeometry args={[1.6, 1.12, 1.4]} />
-            <meshStandardMaterial color="#dcd3c6" roughness={0.5} />
+            <meshStandardMaterial map={plasterPBR.map} color="#dcd3c6" roughness={0.65} />
           </mesh>
           <mesh position={[idx === 0 ? -0.7 : 0.7, 0.92, -0.1]} rotation={[0.45, 0, 0]}>
             <cylinderGeometry args={[0.025, 0.025, 1.9]} />
-            <meshStandardMaterial color="#d4d4d8" metalness={0.85} roughness={0.2} />
+            <meshStandardMaterial color="#d4d4d8" metalness={0.88} roughness={0.16} />
           </mesh>
         </group>
       ))}
@@ -491,142 +507,159 @@ function BijuPatnaikArchitecture({ stageConfig }) {
       {/* Back Stage Acoustic Wood Wall & Dual Blue Upper Clerestory Windows */}
       <mesh position={[0, 5.4, -20.0]}>
         <boxGeometry args={[24.2, 10.8, 0.2]} />
-        <meshStandardMaterial color="#e8dcc8" roughness={0.8} />
+        <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.015} roughness={0.85} />
       </mesh>
       <mesh position={[0, 4.4, -19.86]}>
         <boxGeometry args={[12.8, 8.6, 0.12]} />
-        <meshStandardMaterial map={woodTex} roughness={0.55} />
+        <meshStandardMaterial map={woodPBR.map} bumpMap={woodPBR.bumpMap} bumpScale={0.032} roughness={0.55} />
       </mesh>
       {[-6.2, 6.2].map((wx, idx) => (
-        <group key={idx} position={[wx, 7.6, -19.8]}>
-          <mesh>
-            <boxGeometry args={[2.3, 2.9, 0.12]} />
-            <meshStandardMaterial color="#1d4ed8" emissive="#2563eb" emissiveIntensity={0.25} roughness={0.2} />
-          </mesh>
-          <mesh position={[0, 0, 0.07]}>
-            <boxGeometry args={[2.42, 0.08, 0.04]} />
-            <meshStandardMaterial color="#1e293b" />
-          </mesh>
-          <mesh position={[0, 0, 0.07]}>
-            <boxGeometry args={[0.08, 2.95, 0.04]} />
-            <meshStandardMaterial color="#1e293b" />
-          </mesh>
-        </group>
+        <FramedWallWindow key={idx} position={[wx, 7.6, -19.86]} width={2.35} height={2.95} tint="#1e40af" />
       ))}
 
       <StageLedScreen stageConfig={stageConfig} accentColor={themePalette.accent} />
-      <StageDecorations accentColor={themePalette.accent} carpetColor={themePalette.carpet} />
+      <StageDecorations
+        accentColor={themePalette.accent}
+        carpetColor={themePalette.carpet}
+        carpetPBR={carpetPBR}
+        woodPBR={woodPBR}
+      />
 
-      {/* LEFT & RIGHT AUDITORIUM WALLS (Wood Lower Paneling, Cream Plaster, Rectangular Windows, Speakers, Fans, Upper Galleries) */}
+      {/* LEFT & RIGHT AUDITORIUM WALLS */}
       {[-12.0, 12.0].map((wallX, sideIdx) => {
         const inward = sideIdx === 0 ? 1 : -1;
         const rotY = sideIdx === 0 ? Math.PI / 2 : -Math.PI / 2;
         return (
           <group key={sideIdx}>
-            {/* Full Cream Wall Plane */}
+            {/* Full Cream Textured Plaster Wall */}
             <mesh position={[wallX, 5.4, -2.0]} rotation={[0, rotY, 0]} receiveShadow>
               <planeGeometry args={[36.8, 10.8]} />
-              <meshStandardMaterial color="#e9decb" roughness={0.82} />
+              <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.016} roughness={0.86} />
             </mesh>
-            {/* Warm Wood Lower Acoustic Wall Paneling */}
-            <mesh position={[wallX + inward * 0.06, 2.0, -2.0]} rotation={[0, rotY, 0]}>
+            {/* Warm Ribbed Teak Acoustic Lower Paneling */}
+            <mesh position={[wallX + inward * 0.05, 2.0, -2.0]} rotation={[0, rotY, 0]} receiveShadow>
               <planeGeometry args={[36.6, 4.0]} />
-              <meshStandardMaterial map={woodTex} roughness={0.62} />
+              <meshStandardMaterial map={woodPBR.map} bumpMap={woodPBR.bumpMap} bumpScale={0.034} roughness={0.56} />
             </mesh>
-            {/* Cantilevered Upper Side Gallery Shelf & Blue Trim Strip */}
+            {/* Wooden Wainscot Top Cap Trim */}
+            <mesh position={[wallX + inward * 0.09, 4.02, -2.0]}>
+              <boxGeometry args={[0.14, 0.1, 36.6]} />
+              <meshStandardMaterial color="#71441c" roughness={0.48} />
+            </mesh>
+            {/* Cantilevered Upper Side Gallery Shelf & Blue-Grey Cornice Trim */}
             <mesh position={[wallX + inward * 0.8, 4.25, -2.0]} castShadow receiveShadow>
               <boxGeometry args={[1.6, 0.38, 24.5]} />
-              <meshStandardMaterial color="#e5dac7" roughness={0.65} />
+              <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.012} roughness={0.82} />
             </mesh>
-            <mesh position={[wallX + inward * 1.55, 4.42, -2.0]}>
+            <mesh position={[wallX + inward * 1.56, 4.42, -2.0]}>
               <boxGeometry args={[0.14, 0.14, 24.5]} />
-              <meshStandardMaterial color="#64748b" />
+              <meshStandardMaterial color="#475569" metalness={0.45} roughness={0.4} />
             </mesh>
-            {/* Upper Gallery Glass & Metal Balustrade */}
+            {/* Upper Gallery Stainless Top Rail & Glass Balustrade */}
             <mesh position={[wallX + inward * 1.54, 4.9, -2.0]}>
-              <boxGeometry args={[0.05, 0.9, 24.5]} />
-              <meshStandardMaterial color="#94a3b8" transparent opacity={0.28} />
+              <boxGeometry args={[0.04, 0.86, 24.5]} />
+              <meshStandardMaterial color="#94a3b8" transparent opacity={0.22} metalness={0.7} roughness={0.12} />
             </mesh>
-            {/* Tall Rectangular Blue-Tinted Side Windows */}
+            <mesh position={[wallX + inward * 1.54, 5.34, -2.0]}>
+              <boxGeometry args={[0.06, 0.05, 24.5]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.18} />
+            </mesh>
+            {/* Tall Framed Rectangular Lower Windows */}
             {[-9.5, -4.5, 0.5, 5.5].map((wz, wi) => (
-              <group key={wi} position={[wallX + inward * 0.09, 2.35, wz]}>
-                <mesh rotation={[0, rotY, 0]}>
-                  <planeGeometry args={[1.6, 2.35]} />
-                  <meshStandardMaterial color="#1e3a5f" roughness={0.18} metalness={0.35} />
-                </mesh>
-              </group>
+              <FramedWallWindow
+                key={wi}
+                position={[wallX + inward * 0.08, 2.35, wz]}
+                rotY={rotY}
+                width={1.65}
+                height={2.38}
+                tint="#173252"
+              />
             ))}
-            {/* Front Side Access Door */}
-            <mesh position={[wallX + inward * 0.09, 1.4, -14.2]} rotation={[0, rotY, 0]}>
-              <planeGeometry args={[2.0, 2.8]} />
-              <meshStandardMaterial color="#1e293b" roughness={0.4} />
-            </mesh>
-            {/* Wall-Mounted Black PA Speakers & Oscillating Fans */}
+            {/* Side Access Exit Doors with Steel Hardware */}
+            <group position={[wallX + inward * 0.08, 1.4, -14.2]} rotation={[0, rotY, 0]}>
+              <mesh>
+                <boxGeometry args={[2.08, 2.88, 0.08]} />
+                <meshStandardMaterial color="#1f2937" roughness={0.45} metalness={0.35} />
+              </mesh>
+              <mesh position={[0, 0.45, 0.05]}>
+                <planeGeometry args={[1.35, 0.9]} />
+                <meshStandardMaterial color="#0f172a" metalness={0.8} roughness={0.15} />
+              </mesh>
+              <mesh position={[0, -0.1, 0.06]}>
+                <boxGeometry args={[1.5, 0.06, 0.05]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.2} />
+              </mesh>
+            </group>
+            {/* Wall-Mounted Trapezoidal PA Speakers & Oscillating Fans */}
             {[-12.5, -5.5, 1.5].map((sz, si) => (
               <group key={si}>
-                <WallSpeaker position={[wallX + inward * 0.28, 3.65, sz]} rotY={rotY} />
-                <WallFan position={[wallX + inward * 0.25, 3.35, sz + 1.2]} rotY={rotY} />
+                <WallSpeaker position={[wallX + inward * 0.3, 3.65, sz]} rotY={rotY} />
+                <WallFan position={[wallX + inward * 0.26, 3.35, sz + 1.2]} rotY={rotY} />
               </group>
             ))}
-            {/* Upper Architectural Pilaster Columns & Warm Wall Uplight Sconces */}
+            {/* Architectural Plaster Pilaster Columns & Warm Wall Uplight Sconces */}
             {[-11.0, -4.0, 3.0].map((px, pi) => (
               <group key={pi} position={[wallX + inward * 0.35, 7.2, px]}>
-                <mesh>
-                  <boxGeometry args={[0.6, 4.6, 0.9]} />
-                  <meshStandardMaterial color="#dfcbad" roughness={0.75} />
+                <mesh castShadow>
+                  <boxGeometry args={[0.62, 4.6, 0.92]} />
+                  <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.014} color="#dfd0ba" roughness={0.84} />
                 </mesh>
-                <pointLight position={[inward * 0.7, 0.2, 0]} intensity={2.6} distance={7.5} color="#ffcf8b" />
+                <pointLight position={[inward * 0.72, 0.25, 0]} intensity={3.2} distance={7.5} decay={2} color="#ffcc85" />
               </group>
             ))}
           </group>
         );
       })}
 
-      {/* ELEVATED REAR BALCONY STRUCTURE (Spanning Full Auditorium Width) */}
+      {/* ELEVATED REAR BALCONY STRUCTURE */}
       <group>
-        {/* Main Balcony Deck Slab */}
         <mesh position={[0, 4.18, 12.7]} castShadow receiveShadow>
           <boxGeometry args={[23.8, 0.44, 7.0]} />
-          <meshStandardMaterial color="#e5dac7" roughness={0.62} />
+          <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.014} roughness={0.82} />
         </mesh>
-        {/* Lower Balcony Apron / Soffit Beam */}
         <mesh position={[0, 3.72, 9.4]}>
           <boxGeometry args={[23.8, 0.56, 0.46]} />
-          <meshStandardMaterial color="#efe6d5" roughness={0.55} />
+          <meshStandardMaterial map={plasterPBR.map} color="#efe6d5" roughness={0.78} />
         </mesh>
-        {/* Balcony Front Cream Balustrade + Stainless Steel Rails (matches reference photo!) */}
+        {/* Cream Concrete Pillars + Horizontal Brushed Stainless Steel Rails + Smoked Glass */}
         {[-10.2, -6.8, -3.4, 0, 3.4, 6.8, 10.2].map((px, pi) => (
           <mesh key={pi} position={[px, 4.78, 9.3]} castShadow>
-            <boxGeometry args={[0.45, 0.85, 0.22]} />
-            <meshStandardMaterial color="#ede4d3" roughness={0.55} />
+            <boxGeometry args={[0.45, 0.88, 0.24]} />
+            <meshStandardMaterial map={plasterPBR.map} color="#ede4d3" roughness={0.78} />
           </mesh>
         ))}
         {[4.55, 4.82, 5.1].map((ry, ri) => (
           <mesh key={ri} position={[0, ry, 9.3]} rotation={[0, 0, Math.PI / 2]}>
             <cylinderGeometry args={[0.025, 0.025, 23.4]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.22} />
+            <meshStandardMaterial color="#d4d4d8" metalness={0.88} roughness={0.18} />
           </mesh>
         ))}
-        {/* Balcony Step Tiers (Row A/C front, Row B/D rear) */}
+        <mesh position={[0, 4.78, 9.32]}>
+          <boxGeometry args={[23.4, 0.65, 0.03]} />
+          <meshStandardMaterial color="#94a3b8" transparent opacity={0.16} metalness={0.75} roughness={0.12} />
+        </mesh>
         <mesh position={[0, 4.55, 12.6]} receiveShadow>
           <boxGeometry args={[23.4, 0.42, 3.1]} />
-          <meshStandardMaterial color="#d2c7b7" roughness={0.62} />
+          <meshStandardMaterial map={plasterPBR.map} color="#d2c7b7" roughness={0.8} />
         </mesh>
-        {/* Rear Auditorium Wall & Sound/Control Booth Window */}
+        {/* Rear Wall & Framed Control/Projection Booth */}
         <mesh position={[0, 5.4, 16.2]} rotation={[0, Math.PI, 0]}>
           <planeGeometry args={[24.2, 10.8]} />
-          <meshStandardMaterial color="#e6dac6" roughness={0.8} />
+          <meshStandardMaterial map={plasterPBR.map} bumpMap={plasterPBR.bumpMap} bumpScale={0.015} roughness={0.86} />
         </mesh>
-        <mesh position={[0, 7.4, 16.08]}>
-          <boxGeometry args={[2.8, 1.35, 0.14]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.25} />
-        </mesh>
+        <FramedWallWindow position={[0, 7.4, 16.12]} rotY={Math.PI} width={2.85} height={1.4} tint="#111827" />
       </group>
 
-      {/* HIGH SUSPENDED GRID TILE CEILING */}
+      {/* PERFORATED SUSPENDED GRID CEILING WITH RECESSED WARM LED LIGHTS */}
       <mesh position={[0, 10.65, -2.0]} rotation={[Math.PI / 2, 0, 0]}>
         <planeGeometry args={[24.2, 36.8]} />
-        <meshStandardMaterial map={ceilingTex} emissive="#fff7e2" emissiveIntensity={0.22} roughness={0.65} />
+        <meshStandardMaterial
+          map={ceilingPBR.map}
+          emissive="#fff7e2"
+          emissiveMap={ceilingPBR.emissiveMap}
+          emissiveIntensity={0.65}
+          roughness={0.85}
+        />
       </mesh>
     </group>
   );
@@ -641,7 +674,14 @@ function InstancedAuditoriumSeats({
 }) {
   const cushionRef = useRef(null);
   const backRef = useRef(null);
-  const frameRef = useRef(null);
+  const armLeftRef = useRef(null);
+  const armRightRef = useRef(null);
+  const pedestalRef = useRef(null);
+
+  const fabricPBR = useMemo(() => createSeatFabricPBR(), []);
+  const cushionGeo = useMemo(() => createRoundedBoxGeo(0.41, 0.11, 0.41, 0.025), []);
+  const backGeo = useMemo(() => createRoundedBoxGeo(0.41, 0.56, 0.095, 0.025), []);
+  const armGeo = useMemo(() => createRoundedBoxGeo(0.045, 0.06, 0.34, 0.012), []);
 
   const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -650,36 +690,53 @@ function InstancedAuditoriumSeats({
   useEffect(() => {
     const cMesh = cushionRef.current;
     const bMesh = backRef.current;
-    const fMesh = frameRef.current;
-    if (!cMesh || !bMesh || !fMesh) return;
+    const aL = armLeftRef.current;
+    const aR = armRightRef.current;
+    const pMesh = pedestalRef.current;
+    if (!cMesh || !bMesh || !aL || !aR || !pMesh) return;
 
     seats3D.forEach((seat, i) => {
       const [x, y, z] = seat.position3D;
       const yaw = seat.yaw || 0;
-      const scaleW = seat.isSofa ? 1.35 : 1.0;
+      const scaleW = seat.isSofa ? 1.32 : 1.0;
+      const armOffset = 0.225 * scaleW;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
 
-      // Seat Cushion
-      dummy.position.set(x, y + 0.34, z);
+      // Upholstered Cushion
+      dummy.position.set(x, y + 0.36, z);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(scaleW, 1, 1);
       dummy.updateMatrix();
       cMesh.setMatrixAt(i, dummy.matrix);
 
-      // Seat Backrest (angled slightly backward)
-      dummy.position.set(x - Math.sin(yaw) * 0.16, y + 0.64, z + Math.cos(yaw) * 0.16);
+      // Contoured Reclined Backrest
+      dummy.position.set(x - sinY * 0.16, y + 0.67, z + cosY * 0.16);
       dummy.rotation.set(0.14, yaw, 0);
-      dummy.scale.set(scaleW, seat.isSofa ? 1.08 : 1.0, 1);
+      dummy.scale.set(scaleW, seat.isSofa ? 1.06 : 1.0, 1);
       dummy.updateMatrix();
       bMesh.setMatrixAt(i, dummy.matrix);
 
-      // Black Armrest / Frame Base Block
-      dummy.position.set(x, y + 0.24, z);
+      // Thin Left Armrest & Right Armrest
+      dummy.position.set(x - cosY * armOffset, y + 0.49, z - sinY * armOffset);
       dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(scaleW, 1, 1);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      fMesh.setMatrixAt(i, dummy.matrix);
+      aL.setMatrixAt(i, dummy.matrix);
 
-      // Status Color Determination (GREEN / RED / YELLOW / ORANGE / GREY)
+      dummy.position.set(x + cosY * armOffset, y + 0.49, z + sinY * armOffset);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      aR.setMatrixAt(i, dummy.matrix);
+
+      // Center Steel Stanchion Pedestal
+      dummy.position.set(x, y + 0.18, z + 0.04);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pMesh.setMatrixAt(i, dummy.matrix);
+
       let hex = SEAT_COLORS.available;
       if (seat.effective_status === 'unavailable') hex = SEAT_COLORS.unavailable;
       else if (seat.effective_status === 'booked') hex = SEAT_COLORS.booked;
@@ -687,7 +744,7 @@ function InstancedAuditoriumSeats({
       else if (seat.effective_status === 'reserved') hex = SEAT_COLORS.reserved;
 
       if (hoveredCode === seat.seat_code && hex === SEAT_COLORS.available) {
-        hex = '#4ade80';
+        hex = '#22c55e';
       }
 
       colorTmp.set(hex);
@@ -695,9 +752,9 @@ function InstancedAuditoriumSeats({
       bMesh.setColorAt(i, colorTmp);
     });
 
-    cMesh.instanceMatrix.needsUpdate = true;
-    bMesh.instanceMatrix.needsUpdate = true;
-    fMesh.instanceMatrix.needsUpdate = true;
+    [cMesh, bMesh, aL, aR, pMesh].forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+    });
     if (cMesh.instanceColor) cMesh.instanceColor.needsUpdate = true;
     if (bMesh.instanceColor) bMesh.instanceColor.needsUpdate = true;
   }, [seats3D, selectedSet, hoveredCode, dummy, colorTmp]);
@@ -728,40 +785,58 @@ function InstancedAuditoriumSeats({
 
   return (
     <group>
-      {/* Seat Cushions */}
       <instancedMesh
         ref={cushionRef}
-        args={[null, null, seats3D.length]}
+        args={[cushionGeo, null, seats3D.length]}
         onClick={handlePointerClick}
         onPointerMove={handlePointerMove}
         onPointerOut={handlePointerOut}
         castShadow
         receiveShadow
       >
-        <boxGeometry args={[0.42, 0.11, 0.42]} />
-        <meshStandardMaterial roughness={0.62} metalness={0.05} />
+        <meshStandardMaterial
+          map={fabricPBR.map}
+          bumpMap={fabricPBR.bumpMap}
+          bumpScale={0.015}
+          roughness={0.86}
+          metalness={0.02}
+        />
       </instancedMesh>
 
-      {/* Seat Backrests */}
       <instancedMesh
         ref={backRef}
-        args={[null, null, seats3D.length]}
+        args={[backGeo, null, seats3D.length]}
         onClick={handlePointerClick}
         onPointerMove={handlePointerMove}
         onPointerOut={handlePointerOut}
         castShadow
       >
-        <boxGeometry args={[0.42, 0.54, 0.09]} />
-        <meshStandardMaterial roughness={0.65} metalness={0.05} />
+        <meshStandardMaterial
+          map={fabricPBR.map}
+          bumpMap={fabricPBR.bumpMap}
+          bumpScale={0.015}
+          roughness={0.88}
+          metalness={0.02}
+        />
       </instancedMesh>
 
-      {/* Black Armrest / Pedestal Base */}
-      <instancedMesh ref={frameRef} args={[null, null, seats3D.length]}>
-        <boxGeometry args={[0.47, 0.32, 0.36]} />
-        <meshStandardMaterial color="#18181f" roughness={0.45} metalness={0.3} />
+      {/* Left Armrests */}
+      <instancedMesh ref={armLeftRef} args={[armGeo, null, seats3D.length]}>
+        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.25} />
       </instancedMesh>
 
-      {/* Yellow Selection Highlight Rings for Selected Seats */}
+      {/* Right Armrests */}
+      <instancedMesh ref={armRightRef} args={[armGeo, null, seats3D.length]}>
+        <meshStandardMaterial color="#181920" roughness={0.42} metalness={0.25} />
+      </instancedMesh>
+
+      {/* Pedestal Stanchions */}
+      <instancedMesh ref={pedestalRef} args={[null, null, seats3D.length]}>
+        <cylinderGeometry args={[0.045, 0.08, 0.34, 8]} />
+        <meshStandardMaterial color="#27272f" metalness={0.75} roughness={0.28} />
+      </instancedMesh>
+
+      {/* Warm Gold Selection Floor Halo Rings */}
       {seats3D
         .filter((s) => selectedSet.has(s.seat_code))
         .map((s) => (
@@ -770,7 +845,7 @@ function InstancedAuditoriumSeats({
             position={[s.position3D[0], s.position3D[1] + 0.04, s.position3D[2]]}
             rotation={[-Math.PI / 2, 0, 0]}
           >
-            <ringGeometry args={[0.26, 0.34, 24]} />
+            <ringGeometry args={[0.25, 0.32, 24]} />
             <meshBasicMaterial color="#fde047" />
           </mesh>
         ))}
@@ -795,7 +870,6 @@ function CameraController({
       const eye = new THREE.Vector3(...viewSeat.eyePos);
       const stageTarget = new THREE.Vector3(...viewSeat.lookAt);
       const dir = stageTarget.clone().sub(eye).normalize();
-      // Place OrbitControls target cleanly 0.25m in front of the seat eye point so drag rotates head left/right naturally
       desiredPos.current.copy(eye);
       desiredTarget.current.copy(eye).addScaledVector(dir, 0.25);
       animating.current = true;
@@ -827,7 +901,6 @@ function CameraController({
       }
       ctrl.update();
     } else if (!viewSeat) {
-      // Prevent camera from passing outside side/rear walls, floor, or ceiling
       clampCameraToHall(camera.position);
     }
   });
@@ -846,7 +919,6 @@ function CameraController({
       minPolarAngle={viewSeat ? Math.PI * 0.28 : 0.12}
       maxPolarAngle={viewSeat ? Math.PI * 0.66 : Math.PI * 0.49}
       onStart={() => {
-        // Yield control back to user immediately if user grabs mouse/touch mid-transition
         animating.current = false;
       }}
     />
@@ -867,8 +939,8 @@ export default function AuditoriumScene3D({
 }) {
   return (
     <>
-      <color attach="background" args={['#140b22']} />
-      <fog attach="fog" args={['#140b22', 30, 58]} />
+      <color attach="background" args={['#140d1b']} />
+      <fog attach="fog" args={['#1c1424', 34, 62]} />
 
       <BijuPatnaikArchitecture stageConfig={stageConfig} />
 

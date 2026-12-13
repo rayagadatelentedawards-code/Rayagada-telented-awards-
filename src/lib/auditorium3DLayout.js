@@ -10,11 +10,11 @@ export const HALL_BOUNDS = {
 export const STAGE_CENTER = [0, 2.85, -17.6];
 
 export const SEAT_COLORS = {
-  available: '#16a34a', // GREEN
-  booked: '#dc2626',    // RED
-  selected: '#facc15',  // YELLOW
-  reserved: '#f97316',  // ORANGE
-  unavailable: '#64748b', // GREY
+  available: '#15803d', // Rich auditorium emerald fabric
+  booked: '#991b1b',    // Classic auditorium crimson fabric
+  selected: '#eab308',  // Satin champagne gold
+  reserved: '#ea580c',  // Warm amber hold
+  unavailable: '#475569', // Matte slate grey
 };
 
 export const CAMERA_PRESETS = {
