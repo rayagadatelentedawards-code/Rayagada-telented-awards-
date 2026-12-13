@@ -36,6 +36,9 @@ export default function AdminNotificationsTab({ onNotice }) {
     brevo_api_key: '',
     resend_api_key: '',
     gmail_webhook_url: '',
+    smsgate_username: '',
+    smsgate_password: '',
+    smsgate_server_url: 'https://api.sms-gate.app/3rdparty/v1/messages',
     httpsms_api_key: '',
     httpsms_from_phone: '',
     sms_webhook_url: '',
@@ -297,11 +300,53 @@ export default function AdminNotificationsTab({ onNotice }) {
               onChange={(e) => setForm({ ...form, sms_mode: e.target.value })}
             >
               <option value="manual_links">Built-in 1-Tap Free SIM SMS &amp; WhatsApp Buttons (₹0 Zero Setup)</option>
+              <option value="smsgate">SMSGate Free Android SIM Gateway — api.sms-gate.app (Recommended ₹0 Auto SMS)</option>
               <option value="httpsms">httpSMS Free Android Phone SIM Gateway (Automated SIM SMS)</option>
               <option value="webhook">Custom Android SMS Gateway Webhook URL</option>
               <option value="fast2sms">Fast2SMS API Key</option>
             </select>
           </div>
+
+          {form.sms_mode === 'smsgate' && (
+            <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                <strong style={{ color: 'var(--gold-bright)' }}>₹0 India (+91) Auto SMS via your Android SIM:</strong>{' '}
+                Install the free open-source <strong>SMS Gateway for Android</strong> app (<code>sms-gate.app</code> / GitHub{' '}
+                <code>capcom6/android-sms-gateway</code>), switch on <strong>Cloud Server</strong> in the app, and paste the app&apos;s
+                generated Username &amp; Password below. Zero per-SMS cost outside your regular SIM unlimited SMS pack!
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                <div className="form-field">
+                  <label className="form-label">SMSGate Username</label>
+                  <input
+                    className="input"
+                    value={form.smsgate_username || ''}
+                    onChange={(e) => setForm({ ...form, smsgate_username: e.target.value })}
+                    placeholder="e.g. X7B9K2"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">SMSGate Password</label>
+                  <input
+                    className="input"
+                    type="password"
+                    value={form.smsgate_password || ''}
+                    onChange={(e) => setForm({ ...form, smsgate_password: e.target.value })}
+                    placeholder="Paste app password"
+                  />
+                </div>
+              </div>
+              <div className="form-field">
+                <label className="form-label">SMSGate Cloud Endpoint URL (Default works out of the box)</label>
+                <input
+                  className="input"
+                  value={form.smsgate_server_url || 'https://api.sms-gate.app/3rdparty/v1/messages'}
+                  onChange={(e) => setForm({ ...form, smsgate_server_url: e.target.value })}
+                  placeholder="https://api.sms-gate.app/3rdparty/v1/messages"
+                />
+              </div>
+            </div>
+          )}
 
           {form.sms_mode === 'httpsms' && (
             <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { ADMIN_EMAIL, normalizePhone } from './auth.js';
 import { isSafeWebhookUrl } from './security.js';
 
+const SMSGATE_DEFAULT_URL = 'https://api.sms-gate.app/3rdparty/v1/messages';
+
 export const DEFAULT_NOTIFICATION_CONFIG = {
   email_mode: process.env.GMAIL_WEBHOOK_URL
     ? 'gmail_webhook'
@@ -10,13 +12,15 @@ export const DEFAULT_NOTIFICATION_CONFIG = {
       : process.env.RESEND_API_KEY
         ? 'resend'
         : 'none',
-  sms_mode: process.env.HTTPSMS_API_KEY
-    ? 'httpsms'
-    : process.env.SMS_WEBHOOK_URL
-      ? 'webhook'
-      : process.env.FAST2SMS_API_KEY
-        ? 'fast2sms'
-        : 'manual_links',
+  sms_mode: process.env.SMSGATE_USERNAME && process.env.SMSGATE_PASSWORD
+    ? 'smsgate'
+    : process.env.HTTPSMS_API_KEY
+      ? 'httpsms'
+      : process.env.SMS_WEBHOOK_URL
+        ? 'webhook'
+        : process.env.FAST2SMS_API_KEY
+          ? 'fast2sms'
+          : 'manual_links',
   sender_name: 'Rayagada Talented Awards · MMET',
   sender_email: process.env.SMTP_FROM || 'mmetrgda@gmail.com',
   admin_notify_email: process.env.NOTIFY_ADMIN_EMAIL || ADMIN_EMAIL || 'rayagadatelentedawards@gmail.com',
@@ -24,6 +28,9 @@ export const DEFAULT_NOTIFICATION_CONFIG = {
   brevo_api_key: process.env.BREVO_API_KEY || '',
   resend_api_key: process.env.RESEND_API_KEY || '',
   gmail_webhook_url: process.env.GMAIL_WEBHOOK_URL || '',
+  smsgate_username: process.env.SMSGATE_USERNAME || '',
+  smsgate_password: process.env.SMSGATE_PASSWORD || '',
+  smsgate_server_url: process.env.SMSGATE_URL || SMSGATE_DEFAULT_URL,
   httpsms_api_key: process.env.HTTPSMS_API_KEY || '',
   httpsms_from_phone: process.env.HTTPSMS_FROM_PHONE || '',
   sms_webhook_url: process.env.SMS_WEBHOOK_URL || '',
@@ -146,6 +153,7 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
   }
 
   function isSmsConfigured(cfg) {
+    if (cfg.sms_mode === 'smsgate') return Boolean(cfg.smsgate_username && cfg.smsgate_password);
     if (cfg.sms_mode === 'httpsms') return Boolean(cfg.httpsms_api_key && cfg.httpsms_from_phone);
     if (cfg.sms_mode === 'webhook') return Boolean(cfg.sms_webhook_url);
     if (cfg.sms_mode === 'fast2sms') return Boolean(cfg.fast2sms_api_key);
@@ -176,6 +184,9 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         brevo_api_key: maskSecret(cfg.brevo_api_key),
         resend_api_key: maskSecret(cfg.resend_api_key),
         gmail_webhook_url: cfg.gmail_webhook_url ? maskSecret(cfg.gmail_webhook_url) : '',
+        smsgate_username: cfg.smsgate_username,
+        smsgate_password: maskSecret(cfg.smsgate_password),
+        smsgate_server_url: cfg.smsgate_server_url || SMSGATE_DEFAULT_URL,
         httpsms_api_key: maskSecret(cfg.httpsms_api_key),
         httpsms_from_phone: cfg.httpsms_from_phone,
         sms_webhook_url: cfg.sms_webhook_url ? maskSecret(cfg.sms_webhook_url) : '',
@@ -183,6 +194,7 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
         has_brevo_key: Boolean(cfg.brevo_api_key),
         has_resend_key: Boolean(cfg.resend_api_key),
         has_gmail_webhook: Boolean(cfg.gmail_webhook_url),
+        has_smsgate_creds: Boolean(cfg.smsgate_username && cfg.smsgate_password),
         has_httpsms_key: Boolean(cfg.httpsms_api_key),
         has_sms_webhook: Boolean(cfg.sms_webhook_url),
         has_fast2sms_key: Boolean(cfg.fast2sms_api_key),
@@ -205,17 +217,26 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
 
     const nextGmailHook = secretField('gmail_webhook_url');
     const nextSmsHook = secretField('sms_webhook_url');
+    const nextSmsgateUrl =
+      body.smsgate_server_url !== undefined
+        ? String(body.smsgate_server_url || '').trim() || SMSGATE_DEFAULT_URL
+        : cur.smsgate_server_url || SMSGATE_DEFAULT_URL;
     if (nextGmailHook && !isSafeWebhookUrl(nextGmailHook)) {
       throw new Error('Gmail webhook URL must use HTTPS and a public host.');
     }
     if (nextSmsHook && !isSafeWebhookUrl(nextSmsHook)) {
       throw new Error('SMS webhook URL must use HTTPS and a public host.');
     }
+    if (nextSmsgateUrl && !isSafeWebhookUrl(nextSmsgateUrl)) {
+      throw new Error('SMSGate server URL must use HTTPS and a public host.');
+    }
 
     const next = {
       ...cur,
       email_mode: ['none', 'brevo', 'gmail_webhook', 'resend'].includes(body.email_mode) ? body.email_mode : cur.email_mode,
-      sms_mode: ['manual_links', 'httpsms', 'webhook', 'fast2sms'].includes(body.sms_mode) ? body.sms_mode : cur.sms_mode,
+      sms_mode: ['manual_links', 'smsgate', 'httpsms', 'webhook', 'fast2sms'].includes(body.sms_mode)
+        ? body.sms_mode
+        : cur.sms_mode,
       sender_name: body.sender_name !== undefined ? String(body.sender_name || '').trim() || cur.sender_name : cur.sender_name,
       sender_email: body.sender_email !== undefined ? String(body.sender_email || '').trim() || cur.sender_email : cur.sender_email,
       admin_notify_email:
@@ -225,6 +246,9 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
       brevo_api_key: secretField('brevo_api_key'),
       resend_api_key: secretField('resend_api_key'),
       gmail_webhook_url: nextGmailHook,
+      smsgate_username: body.smsgate_username !== undefined ? String(body.smsgate_username || '').trim() : cur.smsgate_username,
+      smsgate_password: secretField('smsgate_password'),
+      smsgate_server_url: nextSmsgateUrl,
       httpsms_api_key: secretField('httpsms_api_key'),
       httpsms_from_phone:
         body.httpsms_from_phone !== undefined ? normalizePhone(body.httpsms_from_phone) : cur.httpsms_from_phone,
@@ -396,6 +420,26 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ to: cleanTo, message: cleanMsg, event }),
           signal: AbortSignal.timeout(7000),
+        });
+        ok = res.ok;
+        if (!ok) errMsg = await res.text().catch(() => `HTTP ${res.status}`);
+      } else if (cfg.sms_mode === 'smsgate') {
+        const targetUrl = cfg.smsgate_server_url || SMSGATE_DEFAULT_URL;
+        if (!isSafeWebhookUrl(targetUrl)) {
+          throw new Error('Blocked unsafe SMSGate server URL');
+        }
+        const basicAuth = Buffer.from(`${cfg.smsgate_username}:${cfg.smsgate_password}`, 'utf8').toString('base64');
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Basic ${basicAuth}`,
+          },
+          body: JSON.stringify({
+            textMessage: { text: cleanMsg },
+            phoneNumbers: [cleanTo],
+          }),
+          signal: AbortSignal.timeout(8000),
         });
         ok = res.ok;
         if (!ok) errMsg = await res.text().catch(() => `HTTP ${res.status}`);

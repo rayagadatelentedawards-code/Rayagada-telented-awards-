@@ -884,6 +884,9 @@ export async function handleStandaloneApi(url, { method = 'GET', body, token = '
         sender_email: 'mmetrgda@gmail.com',
         admin_notify_email: 'rayagadatelentedawards@gmail.com',
         admin_notify_phone: '+919556578513',
+        smsgate_username: '',
+        smsgate_password: '',
+        smsgate_server_url: 'https://api.sms-gate.app/3rdparty/v1/messages',
         triggers: { on_registration: true, on_approval: true, on_seat_booking: true, on_voter_otp: true, on_announcement: true, on_contact: true },
         logs: [],
       };
