@@ -527,7 +527,7 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
           errMsg = data?.message || data?.error || `HTTP ${res.status}`;
         }
       } else if (cfg.sms_mode === 'smsgate') {
-        const targetUrl = cfg.smsgate_server_url || SMSGATE_DEFAULT_URL;
+        const targetUrl = String(cfg.smsgate_server_url || SMSGATE_DEFAULT_URL).replace(/\/+$/, '');
         if (!isSafeWebhookUrl(targetUrl)) {
           throw new Error('Blocked unsafe SMSGate server URL');
         }
@@ -544,8 +544,40 @@ export function createNotificationManager({ loadSettings, saveSettings }) {
           }),
           signal: AbortSignal.timeout(8000),
         });
-        ok = res.ok;
-        if (!ok) errMsg = await res.text().catch(() => `HTTP ${res.status}`);
+        const queued = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          ok = false;
+          errMsg = queued?.message || queued?.error || `HTTP ${res.status}`;
+        } else if (queued?.id) {
+          // Wait briefly and verify SMSGate's real phone delivery status (never leave OTP users stranded if device is offline or lacks SEND_SMS permission)
+          let finalState = queued.state || 'Pending';
+          for (const waitMs of [1000, 1000, 1200]) {
+            await new Promise((r) => setTimeout(r, waitMs));
+            const checkRes = await fetch(`${targetUrl}/${encodeURIComponent(queued.id)}`, {
+              headers: { Authorization: `Basic ${basicAuth}` },
+              signal: AbortSignal.timeout(5000),
+            }).catch(() => null);
+            if (!checkRes?.ok) continue;
+            const st = await checkRes.json().catch(() => null);
+            if (st?.state) finalState = st.state;
+            const recErr = st?.recipients?.find((r) => r?.error)?.error;
+            if (finalState === 'Failed' || st?.recipients?.some((r) => r?.state === 'Failed')) {
+              ok = false;
+              errMsg = recErr || st?.reason || 'SMSGate Android device failed to send SMS';
+              break;
+            }
+            if (finalState !== 'Pending') {
+              ok = true;
+              break;
+            }
+          }
+          if (finalState === 'Pending') {
+            ok = false;
+            errMsg = 'SMSGate phone did not pick up SMS yet (check SMS Gateway app & SEND_SMS permission)';
+          }
+        } else {
+          ok = true;
+        }
       } else if (cfg.sms_mode === 'fast2sms') {
         const local10 = cleanTo.replace(/^\+91/, '').replace(/[^\d]/g, '').slice(-10);
         const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
