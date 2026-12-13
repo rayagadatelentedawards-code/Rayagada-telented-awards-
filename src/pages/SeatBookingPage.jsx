@@ -16,12 +16,16 @@ import {
   Clock,
   RefreshCw,
   XCircle,
+  Box,
+  LayoutGrid,
 } from 'lucide-react';
 import { apiRequest, formatDateOnly, formatDateTime } from '../api.js';
 import AuditoriumBooking3D from '../components/AuditoriumBooking3D.jsx';
+import AuditoriumBooking2D from '../components/AuditoriumBooking2D.jsx';
 
 const PENDING_SEAT_KEY = 'rta_pending_seat_booking';
 const HOLDER_ID_KEY = 'rta_seat_holder_id';
+const VIEW_MODE_KEY = 'rta_seat_view_mode';
 const EMPTY_LIST = [];
 
 function getSeatHolderId() {
@@ -63,6 +67,23 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
   const lastSeatSigRef = useRef('');
   const [holdExpiresAt, setHoldExpiresAt] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem(VIEW_MODE_KEY);
+      return saved === '2d' ? '2d' : '3d';
+    } catch {
+      return '3d';
+    }
+  });
+
+  const handleSwitchViewMode = (mode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore storage failure
+    }
+  };
 
   const [form, setForm] = useState({
     booker_name: '',
@@ -300,11 +321,11 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
         <div className="section-header">
           <div>
             <span className="badge badge-gold" style={{ marginBottom: 8 }}>
-              <Armchair size={13} /> 3D Biju Patnaik Auditorium · View From Your Seat &amp; Live Locking
+              <Armchair size={13} /> 3D &amp; 2D Biju Patnaik Auditorium · View From Seat &amp; Live Locking
             </span>
-            <h1 className="section-title">3D Auditorium Seat Booking</h1>
+            <h1 className="section-title">Auditorium Seat Booking (3D &amp; 2D)</h1>
             <p className="section-sub">
-              Explore the 3D Biju Patnaik Auditorium, preview the stage perspective with <strong>View From Your Seat</strong>, tap green seats to lock &amp; reserve for 5 minutes, and complete official QR payment.
+              Choose your own view — explore the <strong>3D Auditorium Hall</strong> (with <strong>View From Your Seat</strong>) or switch anytime to the fast <strong>2D Seat Map</strong>. Both share live availability, 5-minute seat locks, and official QR payment.
             </p>
           </div>
           <button className="btn btn-outline btn-sm" onClick={() => setShowPosterModal(true)}>
@@ -520,19 +541,67 @@ export default function SeatBookingPage({ meta, uiMode = 'windows' }) {
             )}
 
             {loading && !seatData ? (
-              <div className="card">Loading 3D Biju Patnaik Auditorium...</div>
+              <div className="card">Loading Biju Patnaik Auditorium seats...</div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 24 }}>
-                {/* 3D BIJU PATNAIK AUDITORIUM RECONSTRUCTION */}
-                <AuditoriumBooking3D
-                  seats={seatData?.seats || EMPTY_LIST}
-                  sections={seatData?.sections || EMPTY_LIST}
-                  selectedCodes={selectedCodes}
-                  stageConfig={seatData?.stage_config || meta?.stage_config}
-                  onToggleSeat={handleSeatTap}
-                  uiMode={uiMode}
-                  holdExpiresAt={holdExpiresAt}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 20 }}>
+                {/* USER CHOICE: 3D AUDITORIUM HALL OR 2D SEAT MAP */}
+                <div
+                  className="card-soft"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    padding: '12px 16px',
+                    borderColor: 'rgba(247, 210, 119, 0.3)',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--gold-bright)' }}>
+                      Choose Your Seat Selection View
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      Switch freely between 3D walkthrough and 2D quick seat grid — your selected seats stay synced.
+                    </div>
+                  </div>
+                  <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${viewMode === '3d' ? 'btn-gold' : 'btn-outline'}`}
+                      onClick={() => handleSwitchViewMode('3d')}
+                    >
+                      <Box size={15} /> 3D Auditorium Hall
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${viewMode === '2d' ? 'btn-gold' : 'btn-outline'}`}
+                      onClick={() => handleSwitchViewMode('2d')}
+                    >
+                      <LayoutGrid size={15} /> 2D Quick Seat Map
+                    </button>
+                  </div>
+                </div>
+
+                {viewMode === '3d' ? (
+                  <AuditoriumBooking3D
+                    seats={seatData?.seats || EMPTY_LIST}
+                    sections={seatData?.sections || EMPTY_LIST}
+                    selectedCodes={selectedCodes}
+                    stageConfig={seatData?.stage_config || meta?.stage_config}
+                    onToggleSeat={handleSeatTap}
+                    uiMode={uiMode}
+                    holdExpiresAt={holdExpiresAt}
+                  />
+                ) : (
+                  <AuditoriumBooking2D
+                    seats={seatData?.seats || EMPTY_LIST}
+                    selectedCodes={selectedCodes}
+                    stageConfig={seatData?.stage_config || meta?.stage_config}
+                    onToggleSeat={handleSeatTap}
+                    holdExpiresAt={holdExpiresAt}
+                  />
+                )}
 
                 {/* CHECKOUT (STEP 1 DETAILS -> STEP 2 QR PAYMENT) & LOOKUP */}
                 <div className="grid-2" style={{ alignItems: 'start' }}>
