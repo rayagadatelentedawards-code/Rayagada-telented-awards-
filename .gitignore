@@ -4,6 +4,7 @@ data/
 uploads/
 .env
 *.apk
+!public/downloads/*.apk
 *.apk.idsig
 android-demo-app/build/
 android-demo-app/assets/

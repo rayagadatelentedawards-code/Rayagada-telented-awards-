@@ -84,6 +84,17 @@ app.use(
 );
 app.use('/assets', express.static(path.join(ROOT_DIR, 'public', 'assets')));
 
+app.get('/download-apk', (_req, res) => {
+  const apkPath = path.join(ROOT_DIR, 'public', 'downloads', 'RayagadaTalentedAwards-v2.0.apk');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).send('Android APK package not found.');
+  }
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="RayagadaTalentedAwards-v2.0.apk"');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(apkPath, { dotfiles: 'allow' });
+});
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     if (file.fieldname === 'passport_photo') {
@@ -1810,7 +1821,7 @@ const DIST_DIR = path.join(ROOT_DIR, 'dist');
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get('/{*splat}', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/assets')) {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/assets') || req.path === '/download-apk') {
       return next();
     }
     res.sendFile(path.join(DIST_DIR, 'index.html'));
