@@ -1942,15 +1942,60 @@ app.use('/api', (err, _req, res, _next) => {
   res.status(status).json({ error: err?.message || 'Request rejected by security policy.' });
 });
 
+// Static legal compliance pages for Uptodown / App Store crawlers & Privacy Policy URLs
+function renderLegalHtml(mode = 'privacy') {
+  const isPrivacy = mode !== 'terms';
+  const title = isPrivacy ? 'Privacy Policy — Rayagada Talented Awards' : 'Terms & Conditions — Rayagada Talented Awards';
+  const body = isPrivacy
+    ? `<h1>Privacy Policy — Rayagada Talented Awards</h1>
+<p><strong>Organizer:</strong> Maa Majhighariani Entertainment Trust (MMET), Kasturi Nagar 6th line, Rayagada, Odisha 765001, India · App ID: <code>com.mmet.rayagadaawards</code></p>
+<h2>1. Information We Collect</h2>
+<ul>
+  <li><strong>Participant Registrations:</strong> Name, stage name, category, phone/WhatsApp, optional email, passport photograph, showcase link, and UPI/UTR transaction reference.</li>
+  <li><strong>Public Voting OTP:</strong> Mobile number and voter name solely to verify one-time OTP eligibility and prevent duplicate votes.</li>
+  <li><strong>Auditorium Seat Bookings:</strong> Booker name, WhatsApp number, optional email, selected seat codes, and UPI payment transaction ID.</li>
+  <li><strong>Gallery &amp; Feedback:</strong> User-submitted photos (admin moderated) and event ratings.</li>
+</ul>
+<h2>2. Data Usage &amp; Protection</h2>
+<p>Submitted information is used exclusively for awards administration, fair voting, official SMS/email notifications, and entry pass issuance. We never sell or share personal data with third-party advertisers. All data travels over encrypted HTTPS/TLS.</p>
+<h2>3. Data Deletion &amp; Contact</h2>
+<p>Users may request data correction or account deletion anytime via email at <a href="mailto:mmetrgda@gmail.com">mmetrgda@gmail.com</a> or phone/WhatsApp at +91 95565 78513.</p>`
+    : `<h1>Terms &amp; Conditions — Rayagada Talented Awards</h1>
+<p><strong>Organizer:</strong> Maa Majhighariani Entertainment Trust (MMET), Rayagada, Odisha</p>
+<h2>1. Participation &amp; Verification</h2>
+<p>Registrations across all 42 talent categories require valid contact info and payment verification before appearing in public voting.</p>
+<h2>2. Seat Booking &amp; 5-Minute Locks</h2>
+<p>Auditorium seat holds last 5 minutes during QR checkout. Bookings confirm once official UPI/UTR payment is approved by Admin.</p>
+<h2>3. Fair Voting &amp; Content</h2>
+<p>Automated voting, duplicate voter spoofing, spam gallery submissions, or misleading payment references result in removal.</p>
+<h2>4. Contact</h2>
+<p>Support: <a href="mailto:mmetrgda@gmail.com">mmetrgda@gmail.com</a> | +91 95565 78513</p>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;background:#140720;color:#f5eefc;line-height:1.7}h1,h2{color:#f7d277}a{color:#f7d277}code{background:#28103e;padding:2px 6px;border-radius:4px}</style></head><body>${body}<p style="margin-top:28px"><a href="/">← Back to Rayagada Talented Awards</a></p></body></html>`;
+}
+
+app.get('/privacy-policy', (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type('html').send(renderLegalHtml('privacy'));
+});
+
+app.get('/terms', (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type('html').send(renderLegalHtml('terms'));
+});
+
 // Serve built frontend in production (or whenever dist exists)
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 if (fs.existsSync(DIST_DIR)) {
   app.use(
     express.static(DIST_DIR, {
+      dotfiles: 'allow',
       setHeaders(res, filePath) {
         const base = path.basename(filePath);
         if (base === 'index.html' || base === 'sw.js' || base === 'manifest.webmanifest') {
           res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else if (base === 'assetlinks.json') {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
         } else if (base === 'robots.txt' || base === 'sitemap.xml' || base === 'llms.txt') {
           res.setHeader('Cache-Control', 'public, max-age=3600');
         } else if (/-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(base)) {
@@ -1966,11 +2011,14 @@ if (fs.existsSync(DIST_DIR)) {
       req.path.startsWith('/api') ||
       req.path.startsWith('/uploads') ||
       req.path.startsWith('/assets') ||
+      req.path.startsWith('/.well-known') ||
       req.path === '/download-apk' ||
       req.path === '/robots.txt' ||
       req.path === '/sitemap.xml' ||
       req.path === '/llms.txt' ||
-      req.path === '/manifest.webmanifest'
+      req.path === '/manifest.webmanifest' ||
+      req.path === '/privacy-policy' ||
+      req.path === '/terms'
     ) {
       return next();
     }

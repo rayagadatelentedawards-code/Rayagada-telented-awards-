@@ -17,6 +17,7 @@ const GalleryPage = lazy(() => import('./pages/GalleryPage.jsx'));
 const AboutContactPage = lazy(() => import('./pages/AboutContactPage.jsx'));
 const AdminPage = lazy(() => import('./pages/AdminPage.jsx'));
 const SeatBookingPage = lazy(() => import('./pages/SeatBookingPage.jsx'));
+const LegalPage = lazy(() => import('./pages/LegalPage.jsx'));
 
 const VALID_PAGES = new Set([
   'home',
@@ -28,11 +29,17 @@ const VALID_PAGES = new Set([
   'gallery',
   'about',
   'admin',
+  'privacy',
+  'terms',
 ]);
 
 function getInitialPage() {
   const hash = window.location.hash.replace(/^#\/?/, '').trim();
-  return VALID_PAGES.has(hash) ? hash : 'home';
+  if (VALID_PAGES.has(hash)) return hash;
+  const p = window.location.pathname.replace(/\/+$/, '');
+  if (p === '/privacy-policy') return 'privacy';
+  if (p === '/terms') return 'terms';
+  return 'home';
 }
 
 export default function App() {
@@ -202,6 +209,9 @@ export default function App() {
                 )}
                 {page === 'gallery' && <GalleryPage meta={meta} uiMode={uiMode} />}
                 {page === 'about' && <AboutContactPage meta={meta} />}
+                {(page === 'privacy' || page === 'terms') && (
+                  <LegalPage mode={page} meta={meta} onNavigate={navigate} />
+                )}
                 {page === 'admin' && (
                   <AdminPage
                     meta={meta}

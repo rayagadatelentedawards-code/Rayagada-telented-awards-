@@ -42,6 +42,8 @@ export default function Footer({ onNavigate, meta }) {
                 ['vote', 'Public Voting & Voter Profile'],
                 ['gallery', 'Awards Photo Gallery'],
                 ['about', 'About Trust & Founder'],
+                ['privacy', 'Privacy Policy'],
+                ['terms', 'Terms & Conditions'],
                 ['admin', 'Administrator Login Portal'],
               ].map(([id, label]) => (
                 <a
@@ -100,7 +102,28 @@ export default function Footer({ onNavigate, meta }) {
             <Award size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
             Organized by Maa Majhighariani Entertainment Trust · Managing Trustee &amp; Founder: Santosh Kumar Bacha (Supreet)
           </span>
-          <span>Annual Season-wise Official Portal</span>
+          <span>
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('privacy');
+              }}
+              style={{ color: 'var(--gold-bright)', marginRight: 14, textDecoration: 'none' }}
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('terms');
+              }}
+              style={{ color: 'var(--gold-bright)', textDecoration: 'none' }}
+            >
+              Terms &amp; Rules
+            </a>
+          </span>
         </div>
       </div>
     </footer>

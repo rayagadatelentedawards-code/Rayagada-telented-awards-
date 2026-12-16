@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Rayagada Talented Awards",
   "short_name": "RTA Awards",
-  "description": "Official annual awards portal of Maa Majhighariani Entertainment Trust — participant registration, auditorium seat booking, public voting, and ceremony gallery.",
+  "description": "Official annual awards portal of Maa Majhighariani Entertainment Trust — participant registration across 42 talent categories, OTP-verified public voting, ceremony gallery, and interactive 3D/2D Biju Patnaik Auditorium seat booking.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -11,7 +11,7 @@
   "theme_color": "#502D55",
   "lang": "en",
   "dir": "ltr",
-  "categories": ["entertainment", "events"],
+  "categories": ["entertainment", "events", "social"],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -30,6 +30,59 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/assets/season3/s3-04.jpg",
+      "sizes": "1080x1259",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Rayagada Talented Awards Cultural Performance"
+    },
+    {
+      "src": "/assets/auditorium-plan.jpg",
+      "sizes": "1080x715",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Biju Patnaik Auditorium 550-Seat Interactive Booking"
+    },
+    {
+      "src": "/assets/season3/s3-18.jpg",
+      "sizes": "1080x806",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Classical Odissi & Folk Talent Showcase"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "3D & 2D Seat Booking",
+      "short_name": "Book Seats",
+      "description": "Book Biju Patnaik Auditorium seats in 3D or 2D",
+      "url": "/#/seats",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Register Participant",
+      "short_name": "Register",
+      "description": "Apply for any of the 42 award categories",
+      "url": "/#/register",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Public Voting",
+      "short_name": "Vote Now",
+      "description": "Cast verified public votes for nominees",
+      "url": "/#/vote",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Seasons & Winners",
+      "short_name": "Seasons",
+      "description": "View Season 1-4 schedules & results",
+      "url": "/#/seasons",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

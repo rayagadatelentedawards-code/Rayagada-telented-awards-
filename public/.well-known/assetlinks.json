@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.mmet.rayagadaawards",
+      "sha256_cert_fingerprints": [
+        "FC:F9:2C:3C:55:3F:3E:61:9D:CB:4E:04:13:80:E8:E4:8F:09:FA:43:E0:50:B2:F8:76:96:A2:C0:74:1B:29:75"
+      ]
+    }
+  }
+]

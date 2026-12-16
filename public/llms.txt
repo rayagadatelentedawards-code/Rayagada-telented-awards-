@@ -14,12 +14,15 @@
 - **Season 3** (6 December 2026): Biju Patnaik Auditorium, Rayagada
 - **Season 4** (1 January 2027): Rayagada Grand Cultural Stage, Rayagada — Current Active Edition
 
-## Key Interactive Routes & APIs
+## Key Interactive Routes & Policies
 - `/` — Event overview, countdown, 42 categories, gallery preview, ratings & announcements
 - `/#/seasons` — Annual season timeline, active schedules, and published winners
 - `/#/register` — Participant online registration across 42 talent categories with official QR verification
 - `/#/seats` — Interactive 3D Biju Patnaik Auditorium & 2D Quick Seat Map (550 seats, View From Your Seat, 5-minute seat locking)
 - `/#/voter-login` & `/#/vote` — OTP-verified public voter portal
 - `/#/gallery` — Public event gallery with moderated uploads
+- `/privacy-policy` (`/#/privacy`) — Official Privacy Policy & User Data Protection Terms
+- `/terms` (`/#/terms`) — Event Rules, Booking Terms & Fair Voting Policy
+- `/download-apk` — Official Signed Android APK (`com.mmet.rayagadaawards`)
 - `/api/meta` — Public JSON summary of seasons, 42 categories, announcements, and ratings
 - `/api/seasons/:id/seats` — Real-time auditorium seat availability & pricing across 13 seating sections

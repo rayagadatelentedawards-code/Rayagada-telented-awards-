@@ -6,10 +6,13 @@ import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,6 +27,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -36,6 +40,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -51,7 +56,7 @@ public class MainActivity extends Activity {
     private TextView subtitleView;
     private TextView statusView;
     private ProgressBar progressBar;
-    private Button retryBtn;
+    private LinearLayout offlineGuideCard;
     private ValueCallback<Uri[]> filePathCallback;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -60,11 +65,39 @@ public class MainActivity extends Activity {
     private boolean splashDismissed = false;
     private boolean hasMainError = false;
 
+    public class NativeAppBridge {
+        @JavascriptInterface
+        public boolean isNativeAndroidApp() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String getAppVersion() {
+            return "2.1";
+        }
+
+        @JavascriptInterface
+        public void sharePortal(String title, String message) {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, title != null ? title : "Rayagada Talented Awards");
+            send.putExtra(Intent.EXTRA_TEXT, (message != null ? message : "Join Rayagada Talented Awards") + "\n" + LIVE_URL);
+            startActivity(Intent.createChooser(send, "Share Rayagada Talented Awards"));
+        }
+
+        @JavascriptInterface
+        public void callTrustOffice() {
+            try {
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:+919556578513")));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Match royal purple navigation/status bars cleanly
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             Window w = getWindow();
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -77,6 +110,7 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#140820"));
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -92,7 +126,6 @@ public class MainActivity extends Activity {
         configureWebView();
         startSplashAnimations();
 
-        // Enforce smooth minimum 1.85s opening showcase animation
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -101,17 +134,39 @@ public class MainActivity extends Activity {
             }
         }, 1850);
 
-        // Safety cap: if Render takes slightly longer, reveal page once DOM starts rendering
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
                 if (!splashDismissed && !hasMainError) {
-                    statusView.setText("Starting live awards server, almost ready...");
+                    statusView.setText("Connecting to live awards portal, almost ready...");
                 }
             }
         }, 3500);
 
-        webView.loadUrl(LIVE_URL);
+        if (isNetworkAvailable()) {
+            webView.loadUrl(LIVE_URL);
+        } else {
+            showOfflineGuide();
+        }
+    }
+
+    private boolean isNetworkAvailable() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo info = cm != null ? cm.getActiveNetworkInfo() : null;
+            return info != null && info.isConnected();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private void showOfflineGuide() {
+        hasMainError = true;
+        progressBar.setVisibility(View.GONE);
+        statusView.setText("Offline Mode — Viewing Saved Event Guide & Trust Helpline");
+        offlineGuideCard.setVisibility(View.VISIBLE);
+        splashOverlay.setVisibility(View.VISIBLE);
+        splashOverlay.setAlpha(1f);
     }
 
     private FrameLayout buildAnimatedSplash() {
@@ -127,14 +182,14 @@ public class MainActivity extends Activity {
         overlay.setBackground(bg);
         overlay.setClickable(true);
 
+        ScrollView scroller = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(dp(28), dp(24), dp(28), dp(24));
+        col.setPadding(dp(24), dp(28), dp(24), dp(28));
 
-        // Emblem stack with animated golden halo ring
         FrameLayout emblemWrap = new FrameLayout(this);
-        int ringSize = dp(148);
+        int ringSize = dp(144);
         glowRing = new View(this);
         GradientDrawable ringBg = new GradientDrawable();
         ringBg.setShape(GradientDrawable.OVAL);
@@ -161,27 +216,25 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
-        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(dp(106), dp(96));
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(dp(102), dp(102));
         cardLp.gravity = Gravity.CENTER;
         emblemWrap.addView(logoCard, cardLp);
 
         LinearLayout.LayoutParams emblemLp = new LinearLayout.LayoutParams(ringSize, ringSize);
-        emblemLp.bottomMargin = dp(22);
+        emblemLp.bottomMargin = dp(20);
         col.addView(emblemWrap, emblemLp);
 
-        // Main Title
         titleView = new TextView(this);
         titleView.setText("RAYAGADA\nTALENTED AWARDS");
         titleView.setGravity(Gravity.CENTER);
         titleView.setTextColor(Color.parseColor("#F7D277"));
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         titleView.setTypeface(Typeface.SERIF, Typeface.BOLD);
         titleView.setLetterSpacing(0.08f);
         titleView.setAlpha(0f);
         titleView.setTranslationY(dp(18));
         col.addView(titleView);
 
-        // Subtitle Pill
         subtitleView = new TextView(this);
         subtitleView.setText("MAA MAJHIGARIANI ENTERTAINMENT TRUST");
         subtitleView.setGravity(Gravity.CENTER);
@@ -196,10 +249,9 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
         subLp.topMargin = dp(10);
-        subLp.bottomMargin = dp(26);
+        subLp.bottomMargin = dp(24);
         col.addView(subtitleView, subLp);
 
-        // Progress Loader
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setIndeterminate(false);
         progressBar.setMax(100);
@@ -208,54 +260,118 @@ public class MainActivity extends Activity {
             progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#F7D277")));
             progressBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.argb(65, 216, 180, 254)));
         }
-        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(dp(200), dp(6));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(dp(210), dp(6));
         pbLp.bottomMargin = dp(12);
         col.addView(progressBar, pbLp);
 
         statusView = new TextView(this);
         statusView.setText("Loading Live Awards Portal...");
         statusView.setGravity(Gravity.CENTER);
-        statusView.setTextColor(Color.argb(210, 250, 245, 236));
+        statusView.setTextColor(Color.argb(215, 250, 245, 236));
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         col.addView(statusView);
 
-        retryBtn = new Button(this);
-        retryBtn.setText("Retry Connection");
-        retryBtn.setTextColor(Color.parseColor("#1C0B29"));
-        retryBtn.setAllCaps(false);
-        retryBtn.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        GradientDrawable btnBg = new GradientDrawable();
-        btnBg.setCornerRadius(dp(999));
-        btnBg.setColor(Color.parseColor("#F7D277"));
-        retryBtn.setBackground(btnBg);
-        retryBtn.setPadding(dp(24), dp(10), dp(24), dp(10));
-        retryBtn.setVisibility(View.GONE);
+        // Native Offline Event Schedule & Helpline Fallback Card
+        offlineGuideCard = new LinearLayout(this);
+        offlineGuideCard.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardPanel = new GradientDrawable();
+        cardPanel.setCornerRadius(dp(16));
+        cardPanel.setColor(Color.parseColor("#1D0A32"));
+        cardPanel.setStroke(dp(1), Color.argb(120, 247, 210, 119));
+        offlineGuideCard.setBackground(cardPanel);
+        offlineGuideCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        offlineGuideCard.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ogLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        ogLp.topMargin = dp(18);
+
+        TextView guideTitle = new TextView(this);
+        guideTitle.setText("Offline Event & Auditorium Quick Guide");
+        guideTitle.setTextColor(Color.parseColor("#F7D277"));
+        guideTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        guideTitle.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        offlineGuideCard.addView(guideTitle);
+
+        TextView guideBody = new TextView(this);
+        guideBody.setText(
+                "\n• Season 4 (Upcoming): 1 January 2027 — Rayagada Grand Cultural Stage\n" +
+                "• Auditorium: Biju Patnaik Auditorium (550 Seats · 3D & 2D Booking)\n" +
+                "• 42 Talent Categories: Dance, Music, Film, Digital & Folk Arts\n" +
+                "• Helpline: +91 95565 78513 | mmetrgda@gmail.com\n" +
+                "• Office: Kasturi Nagar 6th Line, Rayagada, Odisha 765001"
+        );
+        guideBody.setTextColor(Color.parseColor("#E6DAF0"));
+        guideBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        guideBody.setLineSpacing(dp(3), 1f);
+        offlineGuideCard.addView(guideBody);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        rowLp.topMargin = dp(14);
+
+        Button retryBtn = makePillButton("Retry Portal", "#F7D277", "#1C0B29");
         retryBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 hasMainError = false;
                 pageLoaded = false;
-                retryBtn.setVisibility(View.GONE);
+                offlineGuideCard.setVisibility(View.GONE);
                 progressBar.setVisibility(View.VISIBLE);
                 progressBar.setProgress(15);
                 statusView.setText("Reconnecting to Live Awards Portal...");
                 webView.loadUrl(LIVE_URL);
             }
         });
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        btnLp.topMargin = dp(18);
-        col.addView(retryBtn, btnLp);
+
+        Button callBtn = makePillButton("Call Office", "#2E124D", "#F7D277");
+        callBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:+919556578513")));
+                } catch (Exception ignored) {
+                }
+            }
+        });
+
+        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        b1Lp.rightMargin = dp(8);
+        btnRow.addView(retryBtn, b1Lp);
+        btnRow.addView(callBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        offlineGuideCard.addView(btnRow, rowLp);
+
+        col.addView(offlineGuideCard, ogLp);
 
         FrameLayout.LayoutParams colLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
         );
         colLp.gravity = Gravity.CENTER;
-        overlay.addView(col, colLp);
+        scroller.addView(col);
+        overlay.addView(scroller, colLp);
         return overlay;
+    }
+
+    private Button makePillButton(String text, String bgHex, String textHex) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextColor(Color.parseColor(textHex));
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(999));
+        d.setColor(Color.parseColor(bgHex));
+        d.setStroke(dp(1), Color.argb(120, 247, 210, 119));
+        b.setBackground(d);
+        b.setPadding(dp(16), dp(10), dp(16), dp(10));
+        return b;
     }
 
     private void startSplashAnimations() {
@@ -274,7 +390,6 @@ public class MainActivity extends Activity {
         logoSet.setDuration(680);
         logoSet.start();
 
-        // Pulsing halo ring
         ValueAnimator pulse = ValueAnimator.ofFloat(0.92f, 1.12f);
         pulse.setDuration(1300);
         pulse.setRepeatCount(ValueAnimator.INFINITE);
@@ -291,7 +406,6 @@ public class MainActivity extends Activity {
         });
         pulse.start();
 
-        // Staggered Title + Subtitle entrance
         titleView.animate()
                 .alpha(1f)
                 .translationY(0f)
@@ -334,16 +448,19 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
             CookieManager.getInstance().setAcceptCookie(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
         }
+
+        webView.addJavascriptInterface(new NativeAppBridge(), "MMETNative");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -353,12 +470,10 @@ public class MainActivity extends Activity {
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
                 String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
 
-                if ((scheme.equals("https") || scheme.equals("http")) &&
-                        (host.equals(LIVE_HOST) || host.endsWith(".supabase.co"))) {
+                if (scheme.equals("https") && (host.equals(LIVE_HOST) || host.endsWith(".supabase.co"))) {
                     return false;
                 }
 
-                // External intents (UPI payment apps, WhatsApp, Call, Email, Social)
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (Exception ignored) {
@@ -370,7 +485,6 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (!hasMainError && !splashDismissed) {
-                    // Check whether React app mounted vs Render cold-start placeholder
                     view.evaluateJavascript(
                             "(function(){var r=document.getElementById('root');return r && r.innerHTML.trim().length > 80 ? 'ready' : 'boot';})()",
                             new ValueCallback<String>() {
@@ -381,7 +495,6 @@ public class MainActivity extends Activity {
                                         progressBar.setProgress(100);
                                         tryDismissSplash();
                                     } else {
-                                        // Render waking up or React hydrating: re-check briefly
                                         statusView.setText("Preparing live showcase...");
                                         handler.postDelayed(new Runnable() {
                                             @Override
@@ -401,12 +514,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
-                    hasMainError = true;
-                    progressBar.setVisibility(View.GONE);
-                    statusView.setText("No internet connection. Please connect to mobile data/Wi-Fi and retry.");
-                    retryBtn.setVisibility(View.VISIBLE);
-                    splashOverlay.setVisibility(View.VISIBLE);
-                    splashOverlay.setAlpha(1f);
+                    showOfflineGuide();
                 }
             }
         });
@@ -457,6 +565,14 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            CookieManager.getInstance().flush();
+        }
     }
 
     @Override

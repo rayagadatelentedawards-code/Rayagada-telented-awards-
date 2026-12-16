@@ -10,4 +10,6 @@ android-demo-app/build/
 android-demo-app/assets/
 android-demo-app/android.jar
 android-demo-app/debug.keystore
+*.keystore
+*.jks
 .DS_Store
